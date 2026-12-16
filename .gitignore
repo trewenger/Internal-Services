@@ -73,3 +73,5 @@ API_Service_Network/InventoryAudit
 API_Service_Network/DigitalRoutingCardManager/routing_cards.json
 API_Service_Network/DigitalRoutingCardManager/routing_portal_config.json
 API_Service_Network/DigitalRoutingCardManager/routing_cards_log.json
+API_Service_Network/DigitalRoutingCardManager/routing_cards.backup.json
+API_Service_Network/DigitalRoutingCardManager/*.json.tmp

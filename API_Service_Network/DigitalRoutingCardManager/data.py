@@ -14,6 +14,48 @@ _lock = threading.Lock()
 _PORTAL_CONFIG_FILE = os.path.join(_DIR, 'routing_portal_config.json')
 _portal_config_lock = threading.Lock()
 
+
+def replace_file(tmp: str, path: str, attempts: int = 20, wait: float = 0.05) -> None:
+    """os.replace(tmp, path), retried briefly. On Windows the replace fails (PermissionError) while any
+    other handle has `path` open — an unlocked reader in another thread, antivirus or OneDrive — so a
+    write retries for up to ~1 s instead of losing the change."""
+    for i in range(attempts):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(wait)
+
+
+class StateFileUnreadable(RuntimeError):
+    """A state file exists but could not be read or parsed. Raised to writers so a save never replaces
+    real data with empty defaults; the action fails instead and nothing in the file is lost."""
+
+
+def load_json(path: str, *, strict: bool = False):
+    """Parsed JSON from `path`, or None when the file does not exist.
+
+    A file that exists but cannot be read or parsed (held by another program, a bad disk read, corrupt)
+    is retried. Display reads (strict=False) give up after ~0.15 s and return None, so the caller shows
+    its defaults for that one request. Writers (strict=True — every read-modify-write under a lock) retry
+    for ~1 s and then raise StateFileUnreadable: falling back to defaults there would save an empty file
+    over the real one."""
+    attempts, err = (20 if strict else 3), None
+    for _ in range(attempts):
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:     # ValueError covers JSONDecodeError
+            err = e
+            time.sleep(0.05)
+    if strict:
+        raise StateFileUnreadable(f'{os.path.basename(path)} could not be read ({type(err).__name__}: {err})')
+    return None
+
 # Work-order fields cached on each assignment from GET Work Order Detail (see portal.normalize_wo_detail)
 WO_CACHE_FIELDS = (
     'wo_id', 'batch_size', 'order_batches', 'order_quantity', 'part_description',
@@ -49,16 +91,13 @@ class CardData:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _read(self) -> dict:
-        for _ in range(3):
-            try:
-                with open(self.filepath, 'r', encoding='utf-8') as f:
-                    return self._migrate(json.load(f))
-            except FileNotFoundError:
-                return self._migrate({})
-            except (json.JSONDecodeError, OSError):
-                time.sleep(0.05)
-        return self._migrate({})
+    def _read(self, strict: bool = False) -> dict:
+        """strict=True inside every locked read-modify-write: an unreadable file raises instead of
+        returning an empty store that the write would then save over the real one."""
+        data = load_json(self.filepath, strict=strict)
+        if strict and data is not None and not isinstance(data, dict):
+            raise StateFileUnreadable(f'{os.path.basename(self.filepath)} does not hold a JSON object')
+        return self._migrate(data if isinstance(data, dict) else {})
 
     @staticmethod
     def _migrate(data: dict) -> dict:
@@ -106,7 +145,7 @@ class CardData:
         tmp = self.filepath + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self.filepath)
+        replace_file(tmp, self.filepath)
 
     @staticmethod
     def _now() -> str:
@@ -206,7 +245,7 @@ class CardData:
     def add_partial(self, assignment_id: int, op_seq: int, entry: dict) -> None:
         """Record one portal-only partial completion (never sent to Intuiflow on its own)."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             data['partials'].setdefault(str(assignment_id), {}).setdefault(str(op_seq), []).append(
                 {**entry, 'at': self._now()})
             self._write(data)
@@ -214,7 +253,7 @@ class CardData:
     def pop_partial(self, assignment_id: int, op_seq: int) -> dict | None:
         """Remove and return the most recent partial at this op (undo), or None."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             rows = data['partials'].get(str(assignment_id), {}).get(str(op_seq)) or []
             if not rows:
                 return None
@@ -225,7 +264,7 @@ class CardData:
     def clear_partials(self, assignment_id: int, op_seq: int) -> None:
         """Drop this op's partials — after the single complete landed, or the start was voided."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             ops = data['partials'].get(str(assignment_id), {})
             if ops.pop(str(op_seq), None) is not None:
                 if not ops:
@@ -235,7 +274,7 @@ class CardData:
     def pop_legacy_exceptions(self) -> list:
         """Remove and return the old Portal Exceptions list (moved into the activity log once)."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             rows = data.pop('exceptions', None) or []
             if rows:
                 self._write(data)
@@ -245,7 +284,7 @@ class CardData:
         """Update cached WO fields on all active assignments for the order; writes only on change."""
         fields = {k: v for k, v in fields.items() if k in WO_CACHE_FIELDS}
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             changed = False
             for a in data['assignments']:
                 if a['order_number'] == order_number and a['status'] == 'active':
@@ -267,7 +306,7 @@ class CardData:
         Returns {'ok': False, 'already_on_order': True, ...} when the card is already active on this order.
         """
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
 
             if card_id not in data['cards']:
                 return {'ok': False, 'error': 'Unknown card — not in pool'}
@@ -349,7 +388,7 @@ class CardData:
         active on another order → refused (cards are never moved between orders).
         """
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             old = next((a for a in data['assignments'] if a['card_id'] == old_card_id
                         and a['status'] == 'active' and a['order_number'] == order_number), None)
             if old is None:
@@ -405,7 +444,7 @@ class CardData:
     def mark_intuiflow_only(self, order_number: str) -> bool:
         """Flag every active card on the order. Returns True if this newly marked it."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             rows = [a for a in data['assignments'] if a['order_number'] == order_number and a['status'] == 'active']
             new  = not any(a.get('intuiflow_only') for a in rows)
             changed = False
@@ -425,7 +464,7 @@ class CardData:
     def submit_order(self, order_number: str) -> int:
         """The wizard's Complete: mark every active card on the order submitted. Returns how many changed."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             n = 0
             for a in data['assignments']:
                 if a['order_number'] == order_number and a['status'] == 'active' and not self.is_submitted(a):
@@ -438,7 +477,7 @@ class CardData:
     def unassign_card(self, card_id: str) -> dict:
         """Only a card not yet submitted (still being assigned in the wizard) can be unassigned."""
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             now  = self._now()
             for a in data['assignments']:
                 if a['card_id'] == card_id and a['status'] == 'active':
@@ -455,9 +494,37 @@ class CardData:
                     return {'ok': True, **info}
             return {'ok': False, 'error': 'No active assignment found for this card'}
 
+    @property
+    def backup_path(self) -> str:
+        return os.path.splitext(self.filepath)[0] + '.backup.json'
+
+    def backup(self) -> dict:
+        """Copy routing_cards.json to routing_cards.backup.json — ONE file, overwritten each run (nightly job).
+
+        Taken under the write lock, so it is a consistent snapshot. Refuses to replace a backup that holds
+        cards with a store that has none (the file was emptied or lost during the day): the last good copy
+        is kept for restoring. Restore = stop the service, copy the backup over routing_cards.json, start it.
+        Returns {'ok', 'skipped': reason | None, 'cards', 'assignments'}."""
+        with self._lock:
+            data = load_json(self.filepath, strict=True)
+            if data is None:
+                return {'ok': False, 'skipped': 'no routing_cards.json yet', 'cards': 0, 'assignments': 0}
+            if not isinstance(data, dict):
+                raise StateFileUnreadable(f'{os.path.basename(self.filepath)} does not hold a JSON object')
+            cards, rows = len(data.get('cards') or {}), len(data.get('assignments') or [])
+            old = load_json(self.backup_path)
+            if not cards and isinstance(old, dict) and old.get('cards'):
+                return {'ok': False, 'skipped': 'routing_cards.json has no cards; the existing backup was kept',
+                        'cards': 0, 'assignments': rows}
+            tmp = self.backup_path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            replace_file(tmp, self.backup_path)
+        return {'ok': True, 'skipped': None, 'cards': cards, 'assignments': rows}
+
     def close_work_order(self, order_number: str) -> dict:
         with self._lock:
-            data  = self._read()
+            data  = self._read(strict=True)
             now   = self._now()
             count = 0
             for a in data['assignments']:
@@ -471,7 +538,7 @@ class CardData:
 
     def register_cards(self, card_ids: list) -> dict:
         with self._lock:
-            data       = self._read()
+            data       = self._read(strict=True)
             now        = self._now()
             added      = []
             duplicates = []
@@ -544,17 +611,14 @@ class PortalConfig:
         self.filepath = _PORTAL_CONFIG_FILE
         self._lock    = _portal_config_lock
 
-    def get_all(self) -> dict:
-        data = {}
-        for _ in range(3):
-            try:
-                with open(self.filepath, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                break
-            except FileNotFoundError:
-                break
-            except (json.JSONDecodeError, OSError):
-                time.sleep(0.05)
+    def get_all(self, strict: bool = False) -> dict:
+        """strict=True inside the locked writes (see load_json): an unreadable file raises instead of
+        handing back defaults that would be saved over the real settings."""
+        data = load_json(self.filepath, strict=strict)
+        if not isinstance(data, dict):
+            if strict and data is not None:
+                raise StateFileUnreadable(f'{os.path.basename(self.filepath)} does not hold a JSON object')
+            data = {}
         out = {k: list(data.get(k, self._DEFAULTS[k])) for k in self.LISTS}
         out['enabled'] = bool(data['enabled']) if 'enabled' in data else self._legacy_enabled()
         out['welcome_popup'] = bool(data.get('welcome_popup', False))
@@ -576,13 +640,10 @@ class PortalConfig:
     def seed_enabled(self) -> None:
         """Store the switch once (from the old env var) so it no longer depends on .env."""
         with self._lock:
-            try:
-                with open(self.filepath, 'r', encoding='utf-8') as f:
-                    if 'enabled' in json.load(f):
-                        return
-            except (FileNotFoundError, json.JSONDecodeError, OSError):
-                pass
-            self._write(self.get_all())
+            data = load_json(self.filepath, strict=True)   # unreadable → raise, never overwrite settings
+            if isinstance(data, dict) and 'enabled' in data:
+                return
+            self._write(self.get_all(strict=True))
 
     def set_enabled(self, enabled: bool) -> dict:
         return self._set_flag('enabled', enabled)
@@ -592,7 +653,7 @@ class PortalConfig:
 
     def _set_flag(self, key: str, value: bool) -> dict:
         with self._lock:
-            current = self.get_all()
+            current = self.get_all(strict=True)
             current[key] = bool(value)
             self._write(current)
             return current
@@ -638,11 +699,11 @@ class PortalConfig:
         tmp = self.filepath + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(current, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self.filepath)
+        replace_file(tmp, self.filepath)
 
     def update(self, updates: dict) -> dict:
         with self._lock:
-            current = self.get_all()
+            current = self.get_all(strict=True)
             for k in self.LISTS:
                 if k in updates:
                     current[k] = self._clean(updates[k])
@@ -662,7 +723,7 @@ class PortalConfig:
         if not name:
             return 'exists'
         with self._lock:
-            current = self.get_all()
+            current = self.get_all(strict=True)
             for op in current['operators']:
                 if op['name'].lower() == name.lower():
                     if not op['resources'] or not resource or \

@@ -24,6 +24,8 @@ import os
 import threading
 from datetime import datetime, timedelta
 
+from .data import StateFileUnreadable, load_json, replace_file
+
 _FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'routing_cards_log.json')
 _lock = threading.Lock()
 
@@ -61,13 +63,13 @@ class RoutingLog:
         self._outage_seen: dict[str, datetime] = {}      # throttle key → last logged (in memory)
 
     # ------------------------------------------------------------------ io
-    def _read(self) -> dict:
-        if not os.path.exists(self.filepath):
-            return copy.deepcopy(_DEFAULT)
-        try:
-            with open(self.filepath, encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, ValueError):
+    def _read(self, strict: bool = False) -> dict:
+        """strict=True inside every locked write: an unreadable file raises (StateFileUnreadable) instead of
+        returning an empty log that the write would save over the real one (entries + notify settings)."""
+        data = load_json(self.filepath, strict=strict)
+        if not isinstance(data, dict):
+            if strict and data is not None:
+                raise StateFileUnreadable(f'{os.path.basename(self.filepath)} does not hold a JSON object')
             return copy.deepcopy(_DEFAULT)
         for k, v in _DEFAULT.items():
             data.setdefault(k, copy.deepcopy(v))
@@ -79,7 +81,7 @@ class RoutingLog:
         tmp = self.filepath + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)
-        os.replace(tmp, self.filepath)
+        replace_file(tmp, self.filepath)
 
     @staticmethod
     def _prune_data(data: dict, now: datetime | None = None) -> int:
@@ -103,7 +105,7 @@ class RoutingLog:
         entry.update(kind=kind, title=title, summary=summary or '',
                      details=[str(d) for d in (fields.get('details') or [])])
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             entry = {'id': data['next_id'], 'timestamp': timestamp or datetime.now().isoformat(timespec='seconds'),
                      'category': category, **entry}
             data['next_id'] += 1
@@ -121,7 +123,7 @@ class RoutingLog:
 
     def clear(self, category: str) -> int:
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             n = len(data[category])
             data[category] = []
             self._write(data)
@@ -129,7 +131,7 @@ class RoutingLog:
 
     def prune(self) -> int:
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             removed = self._prune_data(data)
             if removed:
                 self._write(data)
@@ -163,7 +165,7 @@ class RoutingLog:
             if r and r.lower() not in {c.lower() for c in clean}:
                 clean.append(r)
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             data['notify'][notify_type] = {'enabled': bool(enabled), 'recipients': clean}
             self._write(data)
             return data['notify']
@@ -174,6 +176,6 @@ class RoutingLog:
 
     def set_digest_covered_until(self, when: datetime) -> None:
         with self._lock:
-            data = self._read()
+            data = self._read(strict=True)
             data['digest']['covered_until'] = when.isoformat(timespec='seconds')
             self._write(data)

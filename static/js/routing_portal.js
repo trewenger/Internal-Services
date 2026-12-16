@@ -1092,6 +1092,7 @@ function _showSuccess(body, op, data) {
     } else {
         lines.push(`Completed <b>${_num(data.quantity)}</b> at <b>${_esc(op.name)}</b>.`);
         if (Number(data.scrap) > 0) lines.push(`<span class="text-red-700">${_num(data.scrap)} part(s) scrapped — remove them from the batch.</span>`);
+        if (Number(data.quantity) === 0) lines.push('<span class="text-amber-700">The whole batch was scrapped — logged as an exception for Scheduling.</span>');
         if (op.deliver_to) lines.push(`Deliver to: <b>${_esc(op.deliver_to)}</b>.`);
         if (data.is_last_batch) lines.push(`Recorded as the <b>last batch</b> at ${_esc(op.name)}.`);
         if (data.close_due) {

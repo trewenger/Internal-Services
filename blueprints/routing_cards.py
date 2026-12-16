@@ -11,7 +11,8 @@ from werkzeug.exceptions import HTTPException
 
 from API_Service_Network.DigitalRoutingCardManager import notify, portal, portal_service
 from API_Service_Network.DigitalRoutingCardManager.activity_log import CATEGORIES, NOTIFY_TYPES, RoutingLog
-from API_Service_Network.DigitalRoutingCardManager.data import CardData, PortalConfig, order_batches
+from API_Service_Network.DigitalRoutingCardManager.data import (CardData, PortalConfig, StateFileUnreadable,
+                                                                order_batches)
 from API_Service_Network.DigitalRoutingCardManager.portal_service import IntuiflowUnavailable
 from blueprints.auth import access_required, login_required
 from config import Config
@@ -123,6 +124,16 @@ def _job(name: str, fn):
     return run
 
 
+def _backup_card_file():
+    """Nightly: overwrite the single routing_cards.backup.json. Only a skipped backup is logged."""
+    result = card_data.backup()
+    if result['skipped'] and result['skipped'] != 'no routing_cards.json yet':
+        _log('errors', kind='backup_skipped', title='Card file backup skipped', source='Scheduled job: card file backup',
+             summary=result['skipped'],
+             fix='routing_cards.json has no cards. If that is wrong, stop the service, copy '
+                 'routing_cards.backup.json over routing_cards.json and start it again (contact IT).')
+
+
 def _auto_close():
     result = card_data.auto_close_wos()
     for order_number, n in (result.get('closed') or {}).items():
@@ -170,6 +181,8 @@ _scheduler.add_job(_job('hourly transactions email', _send_hourly_digest), 'cron
                    id='job_routing_cards_hourly_digest')
 _scheduler.add_job(_job('log retention', activity_log.prune), 'cron', hour=0, minute=5,
                    id='job_routing_cards_log_prune')
+_scheduler.add_job(_job('card file backup', _backup_card_file), 'cron', hour=0, minute=15,
+                   id='job_routing_cards_backup')
 
 if os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or os.environ.get('PRODUCTION') == '1':
     _scheduler.start()
@@ -193,6 +206,12 @@ def _application_error(e):
              "recorded; check the card's transactions before retrying.",
          traceback=traceback.format_exc())
     logger.exception('routing cards: unhandled error on %s %s', request.method, request.path)
+    if isinstance(e, StateFileUnreadable):
+        msg = ('The routing card data file is busy and could not be saved. Wait a moment and reload the page — '
+               'check what was recorded before retrying. If it keeps happening, contact IT.')
+        if request.path.startswith(('/routing-cards/c/', '/routing-cards/api/')) or request.is_json:
+            return jsonify({'error': msg}), 503
+        return msg, 503
     msg = 'Unexpected error — it was logged for IT. Your action may not have been recorded; reload the page.'
     if request.path.startswith(('/routing-cards/c/', '/routing-cards/api/')) or request.is_json:
         return jsonify({'error': msg}), 500
@@ -435,6 +454,13 @@ def _log_submit(action: str, result: dict, assignment: dict, op, name, note: str
         if result.get('close_due'):
             summary += '; every batch is now accounted for at the final resource'
         _log('logs', kind='complete', title=title, **ctx, source='Portal', summary=summary + '.', details=notes)
+        if total == 0:
+            _log('exceptions', kind='batch_scrapped', title='Whole batch scrapped', **ctx, source='Portal',
+                 summary=f'Completed 0 at {op_name} — the entire batch of {_q(scrap)} was scrapped.',
+                 details=[f'Started: {_q(scrap)}   Completed: 0   Scrapped: {_q(scrap)}',
+                          'No later resource will see this batch; the order now has one batch fewer.', *notes],
+                 fix='Confirm the scrap is real (not a miscount or a wrong quantity typed). If it was a mistake, the '
+                     'operator can press Undo Completion on the card, or correct it in Intuiflow.')
 
 
 def _log_void(result: dict, assignment: dict) -> None:
