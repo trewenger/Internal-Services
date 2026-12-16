@@ -55,7 +55,17 @@ def context_line(e: dict) -> str:
     return ' · '.join(parts)
 
 
-def entry_email(e: dict) -> tuple[str, str]:
+def links_html(links) -> str:
+    """[(label, url)] → plain underlined text links, one per line."""
+    rows = ''.join(
+        f'<a href="{escape(url, quote=True)}" target="_blank" style="color:#60a5fa;text-decoration:underline;">'
+        f'{escape(label)}</a><br>'
+        for label, url in links or [] if url)
+    return f'<p style="margin:0 0 12px 0;font-size:13px;line-height:20px;">{rows}</p>' if rows else ''
+
+
+def entry_email(e: dict, links=None) -> tuple[str, str]:
+    """links — [(label, url)] shown under the context line (e.g. open the card in the portal / order in Intuiflow)."""
     is_error = e.get('category') == 'errors'
     word     = 'Error' if is_error else 'Exception'
     ctx      = context_line(e)
@@ -64,6 +74,7 @@ def entry_email(e: dict) -> tuple[str, str]:
     body = status_pill(word, ERROR_RED if is_error else WARNING_AMBER, '#ffffff' if is_error else '#000000')
     if ctx:
         body += f'<p style="margin:0 0 12px 0;font-size:13px;{_WHITE}font-weight:700;">{escape(ctx)}</p>'
+    body += links_html(links)
     if e.get('summary'):
         body += f'<p style="margin:0 0 12px 0;font-size:13px;{_WHITE}">{escape(e["summary"])}</p>'
     if e.get('details'):

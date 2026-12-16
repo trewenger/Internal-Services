@@ -248,6 +248,7 @@ window.ROUTING_PORTAL_CONFIG = {
     submit_url:   {{ url_for('routing_cards.portal_submit', card_id=card_id) | tojson }},
     void_url:     {{ url_for('routing_cards.portal_void', card_id=card_id) | tojson }},
     close_url:    {{ url_for('routing_cards.portal_close', card_id=card_id) | tojson }},
+    close_declined_url: {{ url_for('routing_cards.portal_close_declined', card_id=card_id) | tojson }},
 };
 </script>
 <script src="{{ url_for('static', filename='js/rc_dialog.js') }}"></script>

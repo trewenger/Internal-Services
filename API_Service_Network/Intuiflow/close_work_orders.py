@@ -48,6 +48,8 @@ def _aggregate_cycles(order:dict) -> list | None:
     for part_num, cfg in order["PartConfigs"].items():
         if cfg["ItemType"] == "FG":
             qty_to_add = round(qty_completed * cfg["PartBomQty"], 5)
+            if qty_to_add == 0:
+                continue        # nothing finished (every batch scrapped) — no FG cycle to post
             loc = cfg["InventoryLocations"][0]
             cycles.append({
                 "PartId":              cfg["PartId"],
@@ -164,6 +166,10 @@ class CloseWorkOrders:
                 invalid_flag = False
                 for key, val in order.items():
                     if key == "QtyCompleted" and not order["RealCompletionFlag"]:       # 0 is a valid qty for scheduler closed orders
+                        continue
+                    # 0 is also valid for a real completion: every batch scrapped (the routing portal marks the
+                    # last batch at the final resource before closing). The raw material is still consumed.
+                    if key == "QtyCompleted" and isinstance(val, (int, float)) and not isinstance(val, bool) and val >= 0:
                         continue
                     if key == "RealCompletionFlag" and isinstance(val, bool):           # False bool values allowed
                         continue

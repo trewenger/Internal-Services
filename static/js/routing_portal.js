@@ -15,6 +15,7 @@ let formSeq      = null;    // op_seq the rendered form belongs to
 let formPrint    = null;    // batch/op fingerprint when the form was rendered
 let formPrefill  = null;    // prefilled quantity (to detect overwrites)
 let closePending = false;   // a complete made the Close step due — ask once the success dialog is closed
+let closeAfterUpstreamScrap = false;   // ...and it was due because of a whole-batch scrap before the final resource
 let busy         = false;
 let pollTimer    = null;
 let terminal     = false;   // closed / unassigned — stop polling
@@ -540,9 +541,9 @@ function renderOp() {
                    <span class="mx-2 text-gray-300">|</span> Scrapped: <span class="font-bold">${_num(b.scrap)}</span></p>
                 ${b.dead ? '<p class="mt-2 text-red-700 font-semibold">The entire batch was scrapped here. Return the card and remove the scrapped parts from the work-order flow.</p>' : ''}
             </div>
-            ${isComp && S.close && S.close.ready ? `
+            ${(isComp || b.dead) && S.close && S.close.ready ? `
             <div class="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm">
-                <p class="font-semibold text-blue-900">Every batch is accounted for at ${_esc(op.name)}, but the work order is still open.</p>
+                <p class="font-semibold text-blue-900">Every batch is accounted for at ${isComp ? _esc(op.name) : 'the final resource'}, but the work order is still open.</p>
                 <button type="button" onclick="closeOrder()"
                         class="mt-3 bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition">Close work order</button>
             </div>` : ''}`;
@@ -979,20 +980,39 @@ async function _confirmClose() {
         html += `<p class="text-red-700"><b>${_num(unaccounted)}</b> part(s) of the order are not accounted for (not completed at ${_esc(comp.name)} and not scrapped).</p>`;
     }
     if (others.length || unaccounted > 0) html += '<p>Closing anyway leaves those for Scheduling to sort out.</p>';
+    const marks = close.closeout || [];
+    if (marks.length) {
+        html += '<p class="mt-2">First, the <b>last batch</b> is marked in Intuiflow (0-quantity entries) at: ' +
+            marks.map(m => `<b>${_esc(m.name)}</b>`).join(', ') + '.</p>';
+    }
     html += '<p class="text-gray-500">The cards on this order are released once it closes.</p>';
     return _confirmHtml(html, 'Close work order');
 }
 
-async function closeOrder() {
+/** Declined the Close after a whole-batch scrap upstream: tell the server (logged for Scheduling). */
+function _reportCloseDeclined() {
+    fetch(PC.close_declined_url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                   body: JSON.stringify({ assignment_id: S.assignment_id }) }).catch(() => {});
+}
+
+async function closeOrder(opts = {}) {
     if (busy || terminal) return;
-    if (!await _confirmClose()) return;
+    if (!await _confirmClose()) {
+        if (opts.afterUpstreamScrap) {
+            _reportCloseDeclined();
+            rcAlert('The work order stays open. Scheduling has been notified so it can be closed.', 'Not closed');
+        }
+        return;
+    }
+    const who = _currentName();
     _setBusy(true);
     _showLoading(true);
     _setLoadingText('Closing the work order in Intuiflow…');
     let resp, data;
     try {
         resp = await fetch(PC.close_url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                           body: JSON.stringify({ assignment_id: S.assignment_id }) });
+                                           body: JSON.stringify({ assignment_id: S.assignment_id,
+                                                                  name: who.error ? '' : who.name }) });
         data = await resp.json();
     } catch (e) {
         _showLoading(false);
@@ -1125,6 +1145,9 @@ function _showSuccess(body, op, data) {
         if (data.is_last_batch) lines.push(`Recorded as the <b>last batch</b> at ${_esc(op.name)}.`);
         if (data.close_due) {
             closePending = true;
+            // Due because a whole batch was scrapped upstream (not a last complete at the final resource):
+            // nobody will reach the final resource again, so declining is logged for Scheduling.
+            closeAfterUpstreamScrap = !op.is_completion;
             lines.push('<b>Every batch of this order is now accounted for at the final resource.</b> Next you will be asked to close the work order.');
         }
     }
@@ -1184,8 +1207,10 @@ async function closeSuccess() {
     }
     if (closePending) {
         closePending = false;
+        const upstream = closeAfterUpstreamScrap;
+        closeAfterUpstreamScrap = false;
         // Always asked, never automatic: declining leaves the "Close work order" button on the final resource.
-        if (S && S.status === 'open') await closeOrder();
+        if (S && S.status === 'open') await closeOrder({ afterUpstreamScrap: upstream });
     }
 }
 
@@ -1207,9 +1232,12 @@ function _op(seq) {
     return S && seq !== null && seq !== undefined ? S.ops.find(o => o.op_seq === seq) : null;
 }
 
-/** A receive at this op is late once its buffer date has passed (no date → never late). */
+/**
+ * A late reason is needed only for the order's LAST batch receive at this op (the one sent with IsLastBatch),
+ * once the buffer date has passed (no date → never late). Earlier batches' receives never ask for one.
+ */
 function _isLate(op) {
-    if (!op || !op.buffer_date) return false;
+    if (!op || !op.buffer_date || !op.batch || !op.batch.receive_would_be_last) return false;
     const t = _wallMs(op.buffer_date);
     return !isNaN(t) && _pacificNowWallMs() > t;      // live, at the moment of submit
 }

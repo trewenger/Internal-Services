@@ -49,9 +49,47 @@ def _log(category: str, *, notify_now: bool = True, **fields) -> dict | None:
     return entry
 
 
+def _entry_links(entry: dict) -> list:
+    """
+    Direct links for an emailed error / exception, so nobody has to scan a card to get there:
+      - the card's portal page (no login) — only while that card is still on the entry's order; otherwise an
+        active card on the order, if any
+      - the order in Intuiflow (the URL pasted at assignment, so test-site orders link to the test site)
+    Runs in the email thread (no request): the base URL comes from config.
+    """
+    base  = (Config.APP_BASE_URL or Config.CARD_HOST_BASE_URL or '').rstrip('/')
+    card  = entry.get('card_id')
+    order = entry.get('order_number')
+    if not (card or order):
+        return []
+    try:
+        assignments = card_data.get_all().get('assignments') or []
+    except Exception:
+        assignments = []
+    links = []
+    if base:
+        active = card_data.get_active_assignment(card) if card else None
+        if card and (not order or (active and active['order_number'] == order)):
+            links.append((f'Open card {card} in the portal', f'{base}/routing-cards/c/{card}'))
+        elif order:
+            other = next((a for a in assignments if a.get('order_number') == order and a.get('status') == 'active'), None)
+            if other:
+                links.append((f"Open order in the portal (card {other['card_id']})",
+                              f"{base}/routing-cards/c/{other['card_id']}"))
+    if order:
+        ref = next((a for a in sorted(assignments, key=lambda a: a.get('id') or 0, reverse=True)
+                    if a.get('order_number') == order), None)
+        if ref:
+            try:
+                links.append((f'Open {order} in Intuiflow', portal_service.portal_link(ref)))
+            except Exception:
+                pass
+    return links
+
+
 def _send_entry_email(entry: dict, recipients: list) -> None:
     try:
-        notify.send(*notify.entry_email(entry), recipients)
+        notify.send(*notify.entry_email(entry, links=_entry_links(entry)), recipients)
     except Exception as e:
         word = 'Error' if entry.get('category') == 'errors' else 'Exception'
         _log('errors', notify_now=False, kind='email_failed', title=f'{word} email failed',
@@ -444,16 +482,20 @@ def _log_submit(action: str, result: dict, assignment: dict, op, name, note: str
 
     if steps and all(s['result'] == 'duplicate' for s in steps):
         return          # a resubmit of something already recorded — nothing new happened
-    late = [f'Late reason: {reason}'] if reason and result.get('received') else []
+    # the late reason is sent only with the last batch's receive
+    late = [f'Late reason: {reason}'] if reason and result.get('receive_is_last') else []
     if action == 'start':
         rec = result.get('received')
+        last = ' (last batch)' if result.get('receive_is_last') else ''
+        s_last = ' (last batch)' if result.get('start_is_last') else ''
         _log('logs', kind='start', title='START + RECEIVE' if rec else 'START', **ctx, source='Portal',
-             summary=f'Started {qty}' + (f', received {qty} {where}' if rec else '') + '.',
+             summary=f'Started {qty}{s_last}' + (f', received {qty} {where}{last}' if rec else '') + '.',
              details=late + notes)
     elif action == 'receive':
+        last = ' (last batch)' if result.get('receive_is_last') else ''
         _log('logs', kind='receive', title='RECEIVE', **ctx, source='Portal',
-             summary=f'Recorded the missing receive of {qty} {where}.',
-             details=([f'Late reason: {reason}'] if reason else []) + notes)
+             summary=f'Recorded the missing receive of {qty} {where}{last}.',
+             details=([f'Late reason: {reason}'] if reason and result.get('receive_is_last') else []) + notes)
     elif action == 'partial':
         _log('logs', kind='count_saved', title='COUNT SAVED', **ctx, source='Portal',
              summary=f"{qty} saved as completed so far ({_q(result.get('partial_total'))} in total, "
@@ -613,6 +655,75 @@ def portal_void(card_id):
     return jsonify({**result, 'success': result['ok']}), (200 if result['ok'] else 422)
 
 
+def _log_closeout(result: dict, assignment: dict, name: str) -> None:
+    """Log the last-batch close-out entries posted before the Close (and any that Intuiflow refused)."""
+    items = result.get('closeout') or []
+    if not items:
+        return
+    ctx = _ctx(assignment, operator=name or None)
+    by_op: dict = {}
+    for i in items:
+        by_op.setdefault(i['name'], []).append(i)
+    posted = [f"{op}: " + ', '.join(i['leg'] for i in rows if i['ok']) for op, rows in by_op.items()
+              if any(i['ok'] for i in rows)]
+    failed = [i for i in items if not i['ok']]
+    if posted:
+        _log('logs', kind='closeout', title='LAST-BATCH CLOSE-OUT', **ctx, source='Portal',
+             summary='Marked the last batch (0-quantity entries) before closing: '
+                     + ', '.join(op for op, rows in by_op.items() if any(i['ok'] for i in rows)) + '.',
+             details=posted)
+    if failed:
+        blocked = bool(result.get('closeout_blocked'))
+        _log('errors', kind='closeout_failed',
+             title='Close blocked: final resource not marked' if blocked else 'Close-out incomplete', **ctx,
+             source='Portal',
+             summary=('The order was NOT closed: Intuiflow refused the last-batch entry at the final resource, '
+                      'and closing without it would make the Fishbowl close job skip the inventory update.'
+                      if blocked else
+                      'Some last-batch entries were refused; the final resource is marked, so the order was closed.'),
+             details=[f"{i['name']} {i['leg']}: {'; '.join(i['errors']) or 'not accepted'}" for i in failed],
+             fix=('Mark the last batch at the final resource in Intuiflow (complete 0, last batch), then press '
+                  'Close again.' if blocked else
+                  'Optional: set the last-batch flag on those resources in Intuiflow.'))
+
+
+@routing_cards_bp.route('/c/<card_id>/close-declined', methods=['POST'])
+def portal_close_declined(card_id):
+    """
+    The operator declined the Close prompt after a whole-batch scrap left every live batch accounted for at the
+    final resource (no last-batch complete there). Nobody will reach the final resource again, so the order
+    would sit open — log an exception so Scheduling closes it. Declining at the final resource itself is not
+    logged (the operator there can close it later).
+    """
+    refusal = _portal_refusal()
+    if refusal:
+        return refusal
+    body = request.get_json(force=True, silent=True) or {}
+    assignment, err = _portal_assignment(card_id, body)
+    if err:
+        return err
+    try:
+        state = portal_service.build_state(card_data, portal_config, card_id, persist=True)    # live read
+    except IntuiflowUnavailable:
+        return jsonify({'ok': False}), 503
+    close = state.get('close') or {}
+    if state.get('status') != 'open' or not close.get('ready') or close.get('last_batch_marked'):
+        return jsonify({'ok': True, 'logged': False})
+    order = assignment['order_number']
+    if not activity_log.should_log_outage(f'close-declined:{order}', minutes=10):
+        return jsonify({'ok': True, 'logged': False})
+    comp = next((o for o in state.get('ops', []) if o.get('op_seq') == state.get('completion_op_seq')), {})
+    _log('exceptions', kind='order_left_open', title='Order left open', **_ctx(assignment), source='Portal',
+         summary=f"Every batch is accounted for at {comp.get('name') or 'the final resource'} (the last live batch "
+                 'was scrapped whole upstream), but the operator chose not to close the work order.',
+         details=[f"Completed at {comp.get('name') or 'the final resource'}: {_q(close.get('completion_completed'))}",
+                  *([f"Cards still in flight: {', '.join(c['card_id'] for c in close['in_flight'])}"]
+                    if close.get('in_flight') else [])],
+         fix='No batch will reach the final resource again. Close the work order from the portal (scan a card on '
+             'the order → final resource → Close work order) so the last batch is marked before closing.')
+    return jsonify({'ok': True, 'logged': True})
+
+
 @routing_cards_bp.route('/c/<card_id>/close', methods=['POST'])
 def portal_close(card_id):
     """Close the work order (retry path, or after declining at submit). Never Reopen."""
@@ -624,7 +735,8 @@ def portal_close(card_id):
     if err:
         return err
     try:
-        state = portal_service.build_state(card_data, portal_config, card_id, persist=False)
+        # live read (not the poll snapshot): the gate must see a scrap posted a moment ago
+        state = portal_service.build_state(card_data, portal_config, card_id, persist=True)
         if state.get('status') == 'intuiflow_only':
             return jsonify({'status': 'intuiflow_only', 'redirect_url': state.get('redirect_url'),
                             'error': portal_service._INTUIFLOW_ONLY_MSG}), 409
@@ -637,7 +749,11 @@ def portal_close(card_id):
             return jsonify({'error': 'Every batch must be completed (or scrapped) at the final resource before '
                                      'the work order can be closed here.'}), 409
         n_cards = card_data.active_card_count(assignment['order_number'])
-        result = portal_service.close_order(card_data, assignment)
+        name = portal.normalize_person_name(body.get('name') or '')
+        result = portal_service.close_order(card_data, portal_config, assignment,
+                                            name=name if portal.valid_full_name(name) else '')
+    except portal_service.ActionError as e:
+        return jsonify({'error': str(e)}), e.status
     except IntuiflowUnavailable as e:
         logger.warning('routing portal close: Intuiflow unavailable (card %s): %s', card_id, e)
         _log('errors', kind='intuiflow_unavailable', title='Intuiflow unreachable', **_ctx(assignment),
@@ -645,6 +761,9 @@ def portal_close(card_id):
              details=[f'Detail: {e}'],
              fix="Check that the Intuiflow site and RWAS01's network are up, then press Close again.")
         return jsonify({'error': 'Intuiflow could not be reached — the order was not closed. Retry.'}), 503
+    _log_closeout(result, assignment, name)
+    if result.get('closeout_blocked'):
+        return jsonify({**result, 'success': False, 'wo_closed': False}), 422
     if result['ok']:
         _log('logs', kind='order_closed', title='ORDER CLOSED', **_ctx(assignment), source='Portal',
              summary=(f'Work order was already closed in Intuiflow; {n_cards} card(s) released.'

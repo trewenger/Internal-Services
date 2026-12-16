@@ -23,6 +23,10 @@ from config import Config
 NOTES_MAX_LEN   = 255          # Intuiflow silently cuts Notes at 255 chars (verified on the test site)
 NOTES_VERSION   = 1
 KNOWN_VERSIONS  = {1}
+# Free-note text of the 0-quantity last-batch entries posted just before the portal closes an order
+# (portal_service.close_order). They exist only to set Intuiflow's per-resource last-batch flags and are
+# invisible to every portal calculation (_classify_by_op, find_existing skip them).
+CLOSEOUT_NOTE   = 'Close-out: last batch'
 
 # Intuiflow's EntryType strings, compared case-insensitively via entry_type() — the live API returns
 # 'Receive quantity' (lowercase q), and casing has not been consistent across entry types.
@@ -187,6 +191,12 @@ def parse_notes(notes) -> dict:
     return out
 
 
+def is_closeout(tx: dict) -> bool:
+    """A 0-quantity last-batch entry the portal posted while closing the order (see CLOSEOUT_NOTE)."""
+    s = tx.get('Notes')
+    return isinstance(s, str) and s.startswith('RC') and s.endswith('|' + CLOSEOUT_NOTE)
+
+
 def classify_transaction(tx: dict, order_card_ids: set, aliases: dict | None = None) -> dict:
     """
     aliases — {old card id: replacement card id}: a replacement card inherits the lost card's entries, so
@@ -343,7 +353,7 @@ def _classify_by_op(transactions: list, order_card_ids: set, aliases: dict | Non
     by_op: dict[int, list] = {}
     for tx in sorted(transactions, key=_sort_key):
         seq = to_int(tx.get('OperationSequenceNumber'))
-        if seq is None:
+        if seq is None or is_closeout(tx):
             continue
         by_op.setdefault(seq, []).append((tx, classify_transaction(tx, order_card_ids, aliases)))
     return by_op
@@ -463,6 +473,8 @@ def reconstruct(*, transactions: list, routing: list, excluded_names: list,
         op_scrap = 0.0
         op_gain = 0.0
         batches_completed = 0
+        batches_received = 0           # portal-tracked batches with a receive here (buffered ops)
+        batches_started = 0            # portal-tracked batches started here (any phase past not_started)
         dead_here = set()
         carried_here: dict[str, float] = {}
         for cid, g in groups.items():
@@ -474,6 +486,10 @@ def reconstruct(*, transactions: list, routing: list, excluded_names: list,
                     incoming = initial_batch_qty(order_qty, batch_size, batch_of.get(cid, 1))
                 op_gain += max(0.0, to_float(st['started']) - to_float(incoming))
                 carried_here[cid] = to_float(st['completed'] if st['phase'] == 'completed' else st['started'])
+            if to_float(st['received']) > 0:
+                batches_received += 1
+            if st['phase'] != 'not_started':
+                batches_started += 1
             if st['phase'] == 'completed':
                 batches_completed += 1
                 if st['dead']:
@@ -485,6 +501,13 @@ def reconstruct(*, transactions: list, routing: list, excluded_names: list,
         # This batch's completion here would be the last one: every OTHER live batch is already accounted for.
         batch['would_be_last'] = (live is not None and batch['phase'] != 'completed'
                                   and batches_completed + 1 >= live)
+        # Same rule for the receive the portal posts at a buffered op (with the start, or a missing-receive
+        # retry): it is the last batch's receive when every OTHER live batch has already been received here.
+        others_received = batches_received - (1 if to_float(batch['received']) > 0 else 0)
+        batch['receive_would_be_last'] = (live is not None and receives_here and others_received + 1 >= live)
+        # ...and for the start: the last live batch to start here.
+        others_started = batches_started - (1 if batch['phase'] != 'not_started' else 0)
+        batch['start_would_be_last'] = live is not None and others_started + 1 >= live
         closed = closed or all_accounted
 
         if closed:
@@ -505,6 +528,7 @@ def reconstruct(*, transactions: list, routing: list, excluded_names: list,
                 'remaining':         clean_qty(remaining),
                 'batches_remaining': (math.ceil(remaining / batch_size) if batch_size else None),
                 'batches_completed': batches_completed,      # = batches accounted for here (incl. scrapped)
+                'batches_received':  batches_received,       # portal-tracked batches received here
                 'live_batches':      live,
                 'all_accounted':     all_accounted,
                 'last_batch_marked': marked_last,
@@ -772,6 +796,34 @@ def close_summary(*, transactions: list, routing: list, excluded_names: list, or
     }
 
 
+def closeout_plan(*, transactions: list, routing: list, excluded_names: list, buffered_ops=None) -> list:
+    """
+    The 0-quantity last-batch entries to post before the portal closes the order, so every resource ends
+    with Intuiflow's last-batch flags set — above all the final (Completion/Shipping) resource, whose
+    `ActualEndOperation_LastBatch` the Fishbowl close job uses to tell a real completion (inventory cycled)
+    from a scheduler cancel (MO deleted, no inventory).
+
+    Per portal-tracked (non-excluded) resource, in routing order: a start, a receive (only where the portal
+    records receives: Completion, or a buffered op whose receives are not done in Intuiflow) and a complete,
+    each only when no non-voided entry of that kind there already carries IsLastBatch (anyone's, including an
+    earlier close-out). Returns [{op_seq, name, is_completion, legs: ['start', 'receive', 'complete']}].
+    """
+    out = []
+    for m in _ops_meta(routing, excluded_names, buffered_ops):
+        if m['excluded']:
+            continue
+        here = [t for t in transactions if not t.get('Voided') and to_int(t.get('OperationSequenceNumber')) == m['op_seq']]
+        flagged = {_LEG_OF.get(entry_type(t)) for t in here if t.get('IsLastBatch')}
+        foreign_receive = any(_LEG_OF.get(entry_type(t)) == LEG_RECEIVE and not is_closeout(t)
+                              and parse_notes(t.get('Notes'))['bucket'] != BUCKET_VALID for t in here)
+        receives_here = m['buffered'] and (m['is_completion'] or not foreign_receive)
+        legs = [leg for leg in (LEG_START, LEG_RECEIVE, LEG_COMPLETE)
+                if leg not in flagged and (leg != LEG_RECEIVE or receives_here)]
+        if legs:
+            out.append({'op_seq': m['op_seq'], 'name': m['name'], 'is_completion': m['is_completion'], 'legs': legs})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Dedupe — read-before-write against Intuiflow
 # ---------------------------------------------------------------------------
@@ -783,7 +835,7 @@ def find_existing(transactions: list, *, card_id: str, op_seq: int, leg: str,
     at this op (however old) means the post must not be repeated.
     """
     for tx in transactions:
-        if tx.get('Voided') or to_int(tx.get('OperationSequenceNumber')) != op_seq:
+        if tx.get('Voided') or is_closeout(tx) or to_int(tx.get('OperationSequenceNumber')) != op_seq:
             continue
         if _LEG_OF.get(entry_type(tx)) != leg:
             continue

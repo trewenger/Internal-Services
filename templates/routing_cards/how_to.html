@@ -193,8 +193,10 @@
         <div id="closing" class="bg-white rounded-lg shadow-md p-6 mb-6">
             <h2 class="text-2xl font-bold text-gray-800 mb-4">6. Closing Orders &amp; Releasing Cards</h2>
             <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
-                <li><span class="font-semibold">From the portal:</span> when the last batch completes at the final resource, the operator is offered <span class="font-semibold">Close work order</span>. This closes the order in Intuiflow.</li>
-                <li><span class="font-semibold">In Intuiflow:</span> Scheduling can close the order there at any time.</li>
+                <li><span class="font-semibold">From the portal:</span> when the last batch completes at the final resource, or the last remaining batch is scrapped whole earlier in the routing, the operator is offered <span class="font-semibold">Close work order</span>. This closes the order in Intuiflow.</li>
+                <li><span class="font-semibold">Last batch marked first:</span> before closing, the portal marks the last batch in Intuiflow on every resource still missing it, using 0-quantity entries (logged as LAST-BATCH CLOSE-OUT). The final resource must be marked: Fishbowl's close process treats an order without it as cancelled and moves no inventory. If Intuiflow refuses that entry, the order is not closed and an error is logged.</li>
+                <li><span class="font-semibold">Order left open:</span> if the operator declines to close after the last remaining batch was scrapped earlier in the routing, an "Order left open" exception is logged. No card will reach the final resource, so close the order from the portal: scan the card that was scrapped (or any card finished at the final resource) and press Close work order.</li>
+                <li><span class="font-semibold">In Intuiflow:</span> Scheduling can close the order there at any time, but prefer the portal. Closing in Intuiflow skips the last-batch marking, and an order without it at the final resource gets no inventory update in Fishbowl.</li>
                 <li><span class="font-semibold">Card release:</span> every 10 minutes, the app checks orders with cards. When an order is closed in Intuiflow, its cards return to the Unassigned Card Pool automatically, and the release is logged.</li>
             </ul>
             <div class="bg-yellow-50 border border-yellow-200 rounded p-4">

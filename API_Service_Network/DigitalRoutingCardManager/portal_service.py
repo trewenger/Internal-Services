@@ -297,7 +297,7 @@ def _context(card_data, portal_config, assignment: dict, *, persist: bool = Fals
 
 def _close_summary(card_data, ctx: dict, order_number: str) -> dict:
     comp = ctx['recon']['ops'].get(ctx['recon']['completion_op_seq']) or {}
-    return portal.close_summary(
+    summary = portal.close_summary(
         transactions=ctx['transactions'], routing=ctx['routing'],
         excluded_names=ctx['cfg']['excluded_operations'], order_qty=ctx['wo']['order_quantity'] or 0,
         order_card_ids=ctx['order_card_ids'], order_scrap=ctx['order_scrap'],
@@ -305,6 +305,9 @@ def _close_summary(card_data, ctx: dict, order_number: str) -> dict:
         active_cards={a['card_id']: a['batch_number'] for a in card_data.active_assignments(order_number)},
         completion_accounted=bool((comp.get('order') or {}).get('all_accounted')), aliases=ctx['aliases'],
     )
+    # what the Close will mark as last batch first (shown in the Close confirmation)
+    summary['closeout'] = closeout_plan(ctx)
+    return summary
 
 
 def build_state(card_data, portal_config, card_id: str, *, persist: bool = True) -> dict:
@@ -523,10 +526,12 @@ def start(card_data, portal_config, assignment: dict, *, op_seq: int, notes: str
     (`over_qty` > received) is posted only when the caller confirmed it; the result's `over_receipt` and
     `skipped` (earlier resources not completed — a start ahead of the routing) are logged as exceptions.
     At a buffered op (Completion, or a mid-routing buffer whose receives are not done in Intuiflow) the
-    receive is posted right after the start, with the late reason when its buffer date has passed.
+    receive is posted right after the start, with the late reason when its buffer date has passed. The start
+    carries IsLastBatch when every other live batch has already started here, the receive when every other
+    live batch has already been received here (both derived under the order lock, like a complete's).
     """
     card_id = assignment['card_id']
-    with _card_lock(card_id):
+    with _card_lock(card_id), _order_lock(assignment['order_number']):
         ctx, op = _open_ctx(card_data, portal_config, assignment, op_seq)
         b = op['batch']
         expected = portal.to_float(b['batch_qty'])
@@ -544,13 +549,20 @@ def start(card_data, portal_config, assignment: dict, *, op_seq: int, notes: str
             qty = portal.to_float(b['started'])         # re-submit of a start that already landed
         qty = portal.clean_qty(qty)
 
-        steps = [('start', {'Quantity': qty, 'IsLastBatch': False, 'DoBackFill': False, 'Notes': notes})]
+        start_last = bool(b.get('start_would_be_last'))
+        steps = [('start', {'Quantity': qty, 'IsLastBatch': start_last, 'DoBackFill': False, 'Notes': notes})]
+        receive_last = False
         if op['receives_here']:
-            body = {'Quantity': qty, 'IsLastBatch': False, 'DoBackFill': False, 'Notes': notes}
-            if reason:
+            receive_last = bool(b.get('receive_would_be_last'))
+            body = {'Quantity': qty, 'IsLastBatch': receive_last, 'DoBackFill': False, 'Notes': notes}
+            if reason and receive_last:          # the late reason belongs to the last batch's receive only
                 body['Reason'] = reason
             steps.append(('receive', body))
         results = _post_steps(ctx, card_id, op_seq, steps)
+        received_now = any(r['step'] == 'receive' and r['result'] == 'posted' for r in results)
+        if received_now and receive_last:
+            logger.info('routing portal: last batch received at order=%s op=%s (card %s)',
+                        assignment['order_number'], op['name'], card_id)
 
         started_now = any(r['step'] == 'start' and r['result'] == 'posted' for r in results)
         over = None
@@ -560,14 +572,16 @@ def start(card_data, portal_config, assignment: dict, *, op_seq: int, notes: str
                            assignment['order_number'], card_id, op['name'], expected, qty)
     return _result(results, len(steps), quantity=qty, over_receipt=over,
                    skipped=skipped if started_now else [],
-                   batch_qty=portal.clean_qty(expected),
-                   received=any(r['step'] == 'receive' and r['result'] == 'posted' for r in results))
+                   batch_qty=portal.clean_qty(expected), received=received_now,
+                   start_is_last=started_now and start_last,
+                   receive_is_last=received_now and receive_last)
 
 
 def receive(card_data, portal_config, assignment: dict, *, op_seq: int, notes: str, reason: str | None) -> dict:
-    """Retry of a buffered-op receive (Completion or mid-routing) whose start landed but whose receive did not."""
+    """Retry of a buffered-op receive (Completion or mid-routing) whose start landed but whose receive did not.
+    Carries IsLastBatch when every other live batch has already been received there (under the order lock)."""
     card_id = assignment['card_id']
-    with _card_lock(card_id):
+    with _card_lock(card_id), _order_lock(assignment['order_number']):
         ctx, op = _open_ctx(card_data, portal_config, assignment, op_seq)
         if not op['receives_here']:
             raise ActionError('No receive is recorded by the portal at this resource.', 400)
@@ -575,11 +589,13 @@ def receive(card_data, portal_config, assignment: dict, *, op_seq: int, notes: s
         if qty <= 0:
             return _result([{'step': 'receive', 'result': 'duplicate', 'errors': [], 'warnings': []}], 1,
                            quantity=portal.clean_qty(portal.to_float(op['batch']['received'])))
-        body = {'Quantity': portal.clean_qty(qty), 'IsLastBatch': False, 'DoBackFill': False, 'Notes': notes}
-        if reason:
+        receive_last = bool(op['batch'].get('receive_would_be_last'))
+        body = {'Quantity': portal.clean_qty(qty), 'IsLastBatch': receive_last, 'DoBackFill': False, 'Notes': notes}
+        if reason and receive_last:              # the late reason belongs to the last batch's receive only
             body['Reason'] = reason
         results = _post_steps(ctx, card_id, op_seq, [('receive', body)])
-    return _result(results, 1, quantity=portal.clean_qty(qty))
+    received_now = any(r['step'] == 'receive' and r['result'] == 'posted' for r in results)
+    return _result(results, 1, quantity=portal.clean_qty(qty), receive_is_last=received_now and receive_last)
 
 
 def add_partial(card_data, portal_config, assignment: dict, *, op_seq: int, qty: float,
@@ -718,19 +734,65 @@ def void(card_data, portal_config, assignment: dict, *, tx_id) -> dict:
     return {'ok': True, 'voided': voided, 'op_seq': op_seq, 'op_name': op_name, 'items': items}
 
 
-def close_order(card_data, assignment: dict) -> dict:
+def closeout_plan(ctx: dict) -> list:
+    """The close-out entries still needed for this order (see portal.closeout_plan), from a context."""
+    return portal.closeout_plan(transactions=ctx['transactions'], routing=ctx['routing'],
+                                excluded_names=ctx['cfg']['excluded_operations'],
+                                buffered_ops=ctx['wo'].get('buffered_ops'))
+
+
+def _post_closeout(ctx: dict, assignment: dict, name: str) -> list:
     """
-    Order-level Close, after the last-batch complete at Completion. Re-fetch immediately before; an order
-    already absent from the details call is closed (success). IsValid:false or a timeout is arbitrated by
-    the details call, never by parsing the error text. Returns {'ok', 'already_closed', 'errors'}.
+    Post the 0-quantity last-batch entries (start / receive / complete) on every resource still missing a
+    flag. Every planned leg is attempted even if an earlier one fails — a rejected start or receive must not
+    stop the complete that matters. Returns [{op_seq, name, leg, ok, errors}].
+    """
+    notes = portal.build_notes(assignment['card_id'], assignment['batch_number'], name or 'Portal',
+                               portal.CLOSEOUT_NOTE)
+    out = []
+    for item in closeout_plan(ctx):
+        for leg in item['legs']:
+            r = _post(leg, ctx['wo']['wo_id'], item['op_seq'],
+                      {'Quantity': 0, 'IsLastBatch': True, 'DoBackFill': False, 'Notes': notes})
+            out.append({'op_seq': item['op_seq'], 'name': item['name'], 'leg': leg,
+                        'ok': r['ok'], 'errors': r['errors']})
+    return out
+
+
+def close_order(card_data, portal_config, assignment: dict, *, name: str = '') -> dict:
+    """
+    Order-level Close. First the close-out: every resource still missing a last-batch flag gets a 0-quantity
+    start / receive / complete marked IsLastBatch (portal.closeout_plan) — the Fishbowl close job treats an
+    order whose final resource has no last-batch complete as a scheduler cancel (MO deleted, no inventory),
+    so the Close is NOT sent unless the final resource ends up flagged. Then Close; re-fetch immediately
+    before; an order already absent from the details call is closed (success). IsValid:false or a timeout is
+    arbitrated by the details call, never by parsing the error text.
+    Returns {'ok', 'already_closed', 'errors', 'closeout': [...]}.
     """
     order_number = assignment['order_number']
-    with _card_lock(assignment['card_id']):
+    with _card_lock(assignment['card_id']), _order_lock(order_number):
         invalidate_detail(order_number)
-        detail = get_wo_detail(order_number, max_age=0)
-        if not detail:
+        ctx = _context(card_data, portal_config, assignment, detail_max_age=0)
+        if ctx['status'] == 'closed':
             card_data.close_work_order(order_number)
-            return {'ok': True, 'already_closed': True, 'errors': []}
+            return {'ok': True, 'already_closed': True, 'errors': [], 'closeout': []}
+        if ctx['status'] != 'open':
+            raise ActionError('This order cannot be closed from the portal — close it in Intuiflow.')
+        detail = ctx['detail']
+
+        closeout = _post_closeout(ctx, assignment, name)
+        if closeout:
+            t0 = time.monotonic()
+            ctx['transactions'] = get_transactions(ctx['wo']['wo_id'])
+            _store_transactions(order_number, ctx['transactions'], t0)
+            final = next((i for i in closeout_plan(ctx) if i['is_completion'] and 'complete' in i['legs']), None)
+            if final is not None:
+                logger.warning('routing portal: close-out of %s failed at %s: %s', order_number, final['name'],
+                               closeout)
+                return {'ok': False, 'already_closed': False, 'closeout': closeout, 'closeout_blocked': True,
+                        'errors': [f"Intuiflow did not accept the last-batch entry at {final['name']}, so the "
+                                   'order was not closed (closing it without that would skip the inventory '
+                                   'update in Fishbowl). Press Close again; if it keeps failing, contact IT.']}
         errors = []
         try:
             resp = api.post_wo_transaction(detail.get('Id'), 'Close')
@@ -739,13 +801,13 @@ def close_order(card_data, assignment: dict) -> dict:
                 invalidate_detail(order_number)
                 card_data.close_work_order(order_number)
                 logger.info('routing portal: closed order %s (card %s)', order_number, assignment['card_id'])
-                return {'ok': True, 'already_closed': False, 'errors': []}
+                return {'ok': True, 'already_closed': False, 'errors': [], 'closeout': closeout}
             errors = _messages(data.get('ValidationErrors')) or [resp.get('reason') or 'not accepted']
         except (api.ApiCallFailure, requests.RequestException, ValueError) as e:
             errors = [str(e)]
         invalidate_detail(order_number)
         if not get_wo_detail(order_number, max_age=0):          # the authority
             card_data.close_work_order(order_number)
-            return {'ok': True, 'already_closed': True, 'errors': []}
+            return {'ok': True, 'already_closed': True, 'errors': [], 'closeout': closeout}
         logger.warning('routing portal: close of %s failed: %s', order_number, errors)
-        return {'ok': False, 'already_closed': False, 'errors': errors}
+        return {'ok': False, 'already_closed': False, 'errors': errors, 'closeout': closeout}

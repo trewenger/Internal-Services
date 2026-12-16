@@ -99,7 +99,7 @@
             <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
                 <li><span class="font-semibold">Fewer parts than shown?</span> Start the full batch anyway. The missing parts are counted as scrap when you complete.</li>
                 <li><span class="font-semibold">More parts than shown?</span> Tick <span class="font-semibold">I have more parts than this</span> and enter the actual count. Scheduling is notified to check it.</li>
-                <li><span class="font-semibold">Late reason:</span> at some resources the start also receives the parts. If that is late, pick a reason from the list before you can submit.</li>
+                <li><span class="font-semibold">Late reason:</span> at some resources the start also receives the parts. If you are receiving the order's last batch there and it is late, pick a reason from the list before you can submit.</li>
             </ul>
             <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
                 <span class="font-semibold">Heads up:</span> if the previous resource hasn't completed this batch, you will see a
@@ -175,6 +175,11 @@
                 When the last batch is completed at the final resource, you are asked to
                 <span class="font-semibold">close the work order</span>. If other cards still have parts in progress, you are
                 shown which ones first.
+            </p>
+            <p class="text-gray-700 mb-4">
+                You are also asked when the last remaining batch is scrapped whole at an earlier resource. Please close the
+                order then: no card will reach the final resource again. If you choose not to, Scheduling is notified so
+                they can close it.
             </p>
             <div class="bg-blue-50 border border-blue-200 rounded p-4">
                 <span class="font-semibold">After closing:</span> return all of the order's cards to staging.
