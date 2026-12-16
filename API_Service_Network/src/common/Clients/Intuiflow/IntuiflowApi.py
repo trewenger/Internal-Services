@@ -151,6 +151,129 @@ def committ_pending_orders(order_ids:list, is_test_environment:bool=INTUIFLOW_US
         raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
     return {"status":response.status_code, "reason":response.reason, "data":response.json()}
 
+def post_wo_start_transaction(wo_id:int=None, operation_num:int=None, start_configs:dict={}, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  sends a start transaction to the specified Intuiflow WO ID for the specified Operation Sequence number (resource).  
+         start configs have the format: {'Quantity': int, 'IsLastBatch':true/false, 'DoBackFill':bool (usually false), 'Notes':str}
+    """
+    if not wo_id or not operation_num or not start_configs:
+        return {"status":400, "reason":"Missing required data.", "data":{}}
+
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/transactions/{operation_num}/start"
+
+    headers = {
+        "accept": "application/json",
+        "Content-Type": "application/json",
+        "api_key": token
+    }
+
+    payload = json.dumps(start_configs)
+
+    response = requests.post(url=url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
+def post_wo_complete_transaction(wo_id:int=None, operation_num:int=None, complete_configs:dict={}, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  sends a complete transaction to the specified Intuiflow WO ID for the specified Operation Sequence number (resource).  
+         complete configs have the format: {'Quantity': int, 'IsLastBatch':true/false, 'DoBackFill':bool (usually false), 'Notes':str}
+    """
+    if not wo_id or not operation_num or not complete_configs:
+        return {"status":400, "reason":"Missing required data.", "data":{}}
+
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/transactions/{operation_num}/complete"
+
+    headers = {
+        "accept": "application/json",
+        "Content-Type": "application/json",
+        "api_key": token
+    }
+
+    payload = json.dumps(complete_configs)
+
+    response = requests.post(url=url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
+def post_wo_receive_transaction(wo_id:int=None, operation_num:int=None, complete_configs:dict={}, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  sends a receive transaction to the specified Intuiflow WO ID for the specified Operation Sequence number (resource).  
+         complete configs have the format: {'Quantity': int, 'IsLastBatch':true/false, 'DoBackFill':bool (usually false), 'Notes':str, "Reason": "string"}
+    """
+    if not wo_id or not operation_num or not complete_configs:
+        return {"status":400, "reason":"Missing required data.", "data":{}}
+
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/transactions/{operation_num}/receive"
+
+    headers = {
+        "accept": "application/json",
+        "Content-Type": "application/json",
+        "api_key": token
+    }
+
+    payload = json.dumps(complete_configs)
+
+    response = requests.post(url=url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
+def post_wo_toggle_void_transaction(transaction_id:int=None, void:bool=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  sends a void transaction request to the specified Intuiflow WO ID for the specified Operation Sequence number (resource). 
+         Set void = True to void the transaction, void=False will remove the void from the transaction. 
+         Transaction ID is required.
+    """
+    if not transaction_id or void is None:
+        return {"status":400, "reason":"Missing required data.", "data":{}}
+
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/transactions/void?void={void}"
+
+    headers = {
+        "accept": "application/json",
+        "Content-Type": "application/json",
+        "api_key": token
+    }
+
+    payload = json.dumps([transaction_id])
+
+    response = requests.post(url=url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":{}}
+
+def post_wo_transaction(wo_id:int=None, type:str=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  Sends a WO level transaction request to the specified Intuiflow WO ID for the specified type. 
+         The wo type must be one of:  { Lock, Unlock, Release, Unrelease, PartialUnrelease, Hold, Unhold, Close, Reopen }. 
+         wo ID is required.
+    """
+    if not wo_id or not type:
+        return {"status":400, "reason":"Missing required data.", "data":{}}
+
+    if type not in ['Lock', 'Unlock', 'Release', 'Unrelease', 'PartialUnrelease', 'Hold', 'Unhold', 'Close', 'Reopen']:
+        return {"status":400, "reason":"Invalid transaction type.", "data":{}}
+
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/{type}"
+
+    headers = {
+        "accept": "application/json",
+        "Content-Type": "application/json",
+        "api_key": token
+    }
+
+    response = requests.post(url=url, headers=headers)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
 # ------------------------------------------------------------ #
 #                       GET Requests:
 # ------------------------------------------------------------ #
@@ -223,6 +346,100 @@ def get_open_wo(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
         raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
     return {"status":response.status_code, "reason":response.reason, "data":response.json()}
 
+def get_wo_detail_by_num(wo_num:str="", is_test_environment:bool=INTUIFLOW_USE_TEST):
+    """ Returns open and released Intuiflow WO details from the supplied WO number """
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders?released=true&includeClosed=false&withRoot=false"
+
+    headers = {
+        "api_key": token
+    }
+
+    payload = {}
+
+    response = requests.request("GET", url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+
+    response_json = response.json()
+    matched_wo_detail = {}
+    if response_json:
+        for x in response_json:
+            if x.get("OrderNumber") == wo_num:
+                matched_wo_detail = {
+                    "Id": x.get("Id"), 
+                    "Revision": x.get("Revision"),
+                    "IsInProgress": x.get("IsInProgress"),
+                    "Location": x.get("Location"),
+                    "OrderDate": x.get("OrderDate"),
+                    "OrderNumber": x.get("OrderNumber"),
+                    "OrderQuantity": x.get("OrderQuantity"),
+                    "PartNumber": x.get("PartNumber"),
+                    "PromiseDate": x.get("PromiseDate"),
+                    "RoutingName": x.get("RoutingName"),
+                    "BatchSize": x.get("UserDefined1"),
+                    "NumberOfBatches": x.get("UserDefined2"),
+                    "RawMaterialType": x.get("UserDefined3")
+                }
+
+                # Attach the part info by part number:
+                all_parts = get_part(is_test_environment).get("data")
+                for part in all_parts:
+                    if part.get("PartNumber") == matched_wo_detail.get("PartNumber"):
+                        matched_wo_detail["PartDescription"] = part.get("Description")
+                        break           # break early, there should only be 1 match
+
+                # attach the routing info:
+                routing_info = get_rope_items_by_order_id(x.get("Id"), is_test_environment).get("data")
+                routing_simplified = []
+                buffered_ops = []
+                for i in routing_info:
+                    # buffered resources (incl. the completion resource) and their buffer receive dates,
+                    # used to decide whether a receive needs a late reason code.
+                    op = i.get("OperationSequenceNumber")
+                    buffer_rec_date = i.get("ScheduledReceiptAtBuffer")
+                    routing_simplified.append((op, i.get("ResourceName")))
+                    if buffer_rec_date is not None:
+                        buffered_ops.append({"OperationSequenceNumber": op, "ScheduledReceiptAtBuffer": buffer_rec_date})
+
+                routing_simplified = sorted(routing_simplified, key=lambda z: z[0])
+                matched_wo_detail["Routing"] = routing_simplified
+                matched_wo_detail["BufferedOps"] = buffered_ops
+                break
+    
+    return {"status":response.status_code, "reason":response.reason, "data":matched_wo_detail}
+
+
+def get_wo_transactions(wo_id:int=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  gets WO transactions for the specified Intuiflow WO by WO ID """
+    if not wo_id:
+        return {"status":400, "reason":"No WO ID was supplied. Unable to lookup.", "data":{}}
+    
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/transactions?withRoot=false"
+
+    headers = {
+        "api_key": token
+    }
+
+    payload = {}
+
+    response = requests.request("GET", url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+
+    response_json = response.json()
+    # Compared case-insensitively: Intuiflow returns "Receive quantity" (lowercase q).
+    valid_transaction_types = {"start quantity", "complete quantity", "receive quantity"}
+    transactions = [x for x in response_json
+                    if str(x.get("EntryType") or "").strip().lower() in valid_transaction_types
+                    and not x.get("Voided")] or []
+    
+    return {"status":response.status_code, "reason":response.reason, "data":transactions}
+    
+
 def get_open_rope_items(location:str=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
     """   """
     base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
@@ -240,6 +457,28 @@ def get_open_rope_items(location:str=None, is_test_environment:bool=INTUIFLOW_US
     if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
         raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
     return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
+
+def get_rope_items_by_order_id(wo_id:int=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """  retrieves only rope items (resources/routing) from the specified Intuiflow WO ID  """
+    if not wo_id:
+        return {"status":400, "reason":"Missing WO ID", "data":[]}
+    
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/scheduling/orders/{wo_id}/ropeitems?withRoot=false"
+
+    headers = {
+        "api_key": token
+    }
+
+    payload = {}
+
+    response = requests.request("GET", url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
 
 def get_bom_names(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
     """   """
@@ -280,6 +519,23 @@ def get_resources(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
     base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
     token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
     url = f"{base_url}/api/v2/data/resources"
+
+    headers = {
+        "api_key": token
+    }
+
+    payload = {}
+
+    response = requests.request("GET", url, headers=headers, data=payload)
+    if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
+        raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json()}
+
+def get_part(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """   """
+    base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
+    token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
+    url = f"{base_url}/api/v2/data/parts"
 
     headers = {
         "api_key": token

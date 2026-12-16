@@ -1,0 +1,466 @@
+{% extends "base.html" %}
+
+{% block title %}How To Guide - Digital Routing Card Manager{% endblock %}
+
+{% block content %}
+<div class="min-h-screen p-6 bg-gray-100">
+    <div class="max-w-5xl mx-auto">
+
+        <!-- Header -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">How To Guide</h1>
+                    <p class="text-gray-600 mt-1">Managing routing cards, assigning work orders and running the routing portal</p>
+                </div>
+                <div>
+                    <a href="{{ url_for('routing_cards.index') }}"
+                       class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded transition">
+                        Back to App
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table of Contents -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+            <h2 class="text-xl font-bold text-blue-900 mb-4">Table of Contents</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-blue-700">
+                <a href="#overview" class="hover:underline">1. System Overview</a>
+                <a href="#register" class="hover:underline">2. Registering Cards</a>
+                <a href="#assign" class="hover:underline">3. Assigning Cards to a Work Order</a>
+                <a href="#pools" class="hover:underline">4. Card Pools</a>
+                <a href="#replace" class="hover:underline">5. Replacing a Lost or Damaged Card</a>
+                <a href="#closing" class="hover:underline">6. Closing Orders &amp; Releasing Cards</a>
+                <a href="#portal-settings" class="hover:underline">7. Portal Settings</a>
+                <a href="#methodology" class="hover:underline">8. How the Portal Records Work</a>
+                <a href="#outside" class="hover:underline">9. Work Entered Outside the Portal</a>
+                <a href="#logs" class="hover:underline">10. Logs &amp; Notifications</a>
+                <a href="#troubleshooting" class="hover:underline">11. Troubleshooting</a>
+            </div>
+        </div>
+
+        <!-- 1. System Overview -->
+        <div id="overview" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">1. System Overview</h2>
+            <p class="text-gray-700 mb-3">
+                Each physical routing card carries a laser-etched ID and a QR code. At kickoff, Supply Chain Teams assigns
+                one card to each batch of a work order. On the floor, operators scan the card to record their work.
+            </p>
+            <p class="text-gray-700 mb-3">
+                What a scan does depends on the <span class="font-semibold">Routing portal</span> switch in Portal Settings:
+            </p>
+            <ul class="list-disc list-inside text-gray-700 space-y-1 ml-2 mb-4">
+                <li><span class="font-semibold">Portal on</span> — the scan opens the routing portal, where operators start and complete their batch. The portal records those entries in Intuiflow for them.</li>
+                <li><span class="font-semibold">Portal off</span> — the scan opens the work order directly in Intuiflow, and operators transact there.</li>
+            </ul>
+            <div class="bg-gray-50 border rounded p-4">
+                <h3 class="font-semibold text-gray-800 mb-2">Key Features:</h3>
+                <ul class="list-disc list-inside text-gray-700 space-y-1">
+                    <li>Register cards and assign them to work orders with a barcode scanner</li>
+                    <li>One card per batch, with batch numbers assigned automatically</li>
+                    <li>Operator portal with no login: start, complete, partial counts, scrap and undo</li>
+                    <li>Last batch worked out automatically, plus closing the order from the final resource</li>
+                    <li>Lost or damaged cards replaced without losing history</li>
+                    <li>Cards released automatically when their order closes in Intuiflow</li>
+                    <li>Activity log with email alerts and an hourly transaction summary</li>
+                </ul>
+            </div>
+            <div class="bg-blue-50 border border-blue-200 rounded p-4 mt-4">
+                <span class="font-semibold">Operators have their own guide.</span> The portal page links to a short
+                operator how-to that covers only transacting. This guide covers everything else.
+            </div>
+        </div>
+
+        <!-- 2. Registering Cards -->
+        <div id="register" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">2. Registering Cards</h2>
+            <p class="text-gray-700 mb-4">
+                A card must be registered before it can be assigned. Registering adds it to the
+                <span class="font-semibold">Unassigned Card Pool</span>.
+            </p>
+            <div class="bg-gray-50 border rounded p-4 mb-4">
+                <h3 class="font-semibold text-gray-800 mb-3">Steps:</h3>
+                <div class="space-y-3">
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
+                        <p class="text-gray-700">Expand <span class="font-semibold">Register New Cards</span>.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
+                        <p class="text-gray-700">Enter one card ID per line, or separate them with commas. IDs must exactly match what is etched on the card and encoded in its QR code.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
+                        <p class="text-gray-700">Click <span class="font-semibold">Register Cards</span>. IDs that are already registered are skipped.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
+                <span class="font-semibold">QR code format:</span> each card's QR code must encode the scan URL
+                shown in the panel, ending in <span class="font-mono bg-gray-100 px-1 rounded">/routing-cards/c/&lt;card_id&gt;</span>.
+                Do not encode an Intuiflow link. The scan URL is what lets the portal be switched on and off
+                without reprinting cards.
+            </div>
+        </div>
+
+        <!-- 3. Assigning Cards -->
+        <div id="assign" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">3. Assigning Cards to a Work Order</h2>
+            <p class="text-gray-700 mb-4">
+                Click <span class="font-semibold">Assign Cards</span> at the top of the main page. The wizard has two steps.
+            </p>
+
+            <div class="space-y-4 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-2">Step 1 — Identify Work Order</h3>
+                    <ol class="list-decimal list-inside text-gray-700 space-y-1 ml-2">
+                        <li>Open the work order in Intuiflow and copy its URL from the browser.</li>
+                        <li>Paste it into <span class="font-semibold">Intuiflow Work Order URL</span>. The order number, part number and revision are read from the link.</li>
+                        <li>Check the details and confirm.</li>
+                    </ol>
+                    <p class="text-gray-700 mt-3">
+                        If the order already has cards, a red banner lists them. You can add missing cards or replace cards from here.
+                    </p>
+                    <p class="text-gray-700 mt-2">
+                        <span class="font-semibold">With the portal on,</span> the wizard also checks Intuiflow and refuses
+                        the order if it is not open or has no batch size. These checks are skipped while the portal is off.
+                    </p>
+                </div>
+
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-2">Step 2 — Scan Cards</h3>
+                    <ol class="list-decimal list-inside text-gray-700 space-y-1 ml-2">
+                        <li>Scan each card with the barcode scanner, or type its ID and press Enter. Each card is assigned as it is scanned.</li>
+                        <li>Batch numbers are given out in scan order: 1, 2, 3 and so on.</li>
+                        <li>When every batch has a card, click <span class="font-semibold">Complete</span>.</li>
+                    </ol>
+                    <ul class="list-disc list-inside text-gray-700 space-y-1 ml-2 mt-3">
+                        <li><span class="font-semibold">Number of cards:</span> an order gets exactly one card per batch: order quantity ÷ batch size, rounded up. That count is fixed when the first card is assigned. The wizard refuses any extra card.</li>
+                        <li><span class="font-semibold">Card already on another order:</span> refused. A card stays with its order until that order closes and the card returns to the unassigned pool. Use a different card.</li>
+                        <li><span class="font-semibold">Scanned the wrong card?</span> Use <span class="font-semibold">Remove</span> next to it, or go Back. This works only before you click Complete.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="bg-orange-50 border border-orange-200 rounded p-4">
+                <span class="font-semibold">Important — cards cannot be unassigned or moved to another order after Complete.</span>
+                A lost or damaged card can be replaced (see section 5); otherwise the cards stay with the order until it
+                closes. The order then shows as "WORK ORDER ASSIGNED" in the activity log.
+            </div>
+        </div>
+
+        <!-- 4. Card Pools -->
+        <div id="pools" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">4. Card Pools</h2>
+            <div class="space-y-3 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Assigned Card Pool</h3>
+                    <p class="text-gray-700">
+                        Cards currently on a work order, sorted by order and batch. Click a row to see its scan URL and
+                        its last 5 assignments. Use the search box to filter by card, order or part number.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Unassigned Card Pool</h3>
+                    <p class="text-gray-700">Registered cards that are free to assign. A card returns here when its order closes.</p>
+                </div>
+            </div>
+            <div class="mb-2">
+                <h3 class="text-lg font-semibold text-gray-800 mb-2">Tags you may see:</h3>
+                <ul class="list-disc list-inside text-gray-700 space-y-1 ml-4">
+                    <li><span class="bg-gray-100 text-gray-600 text-xs font-semibold px-2 py-0.5 rounded-full">Intuiflow-only</span> — this order was already being worked in Intuiflow before the portal saw it. Its scans go to Intuiflow until it closes. See section 9.</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 5. Replacing a Card -->
+        <div id="replace" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">5. Replacing a Lost or Damaged Card</h2>
+            <p class="text-gray-700 mb-4">
+                In the Assigned Card Pool (or the Assign wizard's card list), click <span class="font-semibold">Replace</span> on the card's row and scan
+                or enter the new card. The new card must come from the unassigned pool. It takes over the old card's batch, any saved in-progress counts,
+                and its Intuiflow history. The old card returns to the unassigned pool.
+            </p>
+            <div class="bg-blue-50 border border-blue-200 rounded p-4">
+                <span class="font-semibold">Tip:</span> always replace a missing card rather than assigning a new one.
+                A new assignment would start the batch over, and the portal would lose track of what the batch has
+                already done.
+            </div>
+        </div>
+
+        <!-- 6. Closing -->
+        <div id="closing" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">6. Closing Orders &amp; Releasing Cards</h2>
+            <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
+                <li><span class="font-semibold">From the portal:</span> when the last batch completes at the final resource, the operator is offered <span class="font-semibold">Close work order</span>. This closes the order in Intuiflow.</li>
+                <li><span class="font-semibold">In Intuiflow:</span> Scheduling can close the order there at any time.</li>
+                <li><span class="font-semibold">Card release:</span> every 10 minutes, the app checks orders with cards. When an order is closed in Intuiflow, its cards return to the Unassigned Card Pool automatically, and the release is logged.</li>
+            </ul>
+            <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
+                <span class="font-semibold">Note:</span> until the automatic release runs, scanning a card on a
+                closed order tells the operator the order is closed and to return the card.
+            </div>
+        </div>
+
+        <!-- 7. Portal Settings -->
+        <div id="portal-settings" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">7. Portal Settings</h2>
+            <p class="text-gray-700 mb-4">
+                Expand <span class="font-semibold">Portal Settings</span> on the main page. The badge in its header
+                shows the current state:
+                <span class="bg-green-100 text-green-800 text-xs font-bold px-2 py-0.5 rounded-full">Portal on</span>,
+                <span class="bg-gray-100 text-gray-600 text-xs font-bold px-2 py-0.5 rounded-full">Portal off</span>, or
+                <span class="bg-red-100 text-red-800 text-xs font-bold px-2 py-0.5 rounded-full">Portal down</span>
+                (switched on but unable to run; see section 11).
+            </p>
+            <div class="space-y-4 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Routing portal switch</h3>
+                    <p class="text-gray-700">
+                        Turns the portal on or off immediately, with no restart. When you turn it off, you are asked to
+                        confirm first. Anyone with the portal open is stopped on their next refresh or submit and told
+                        to scan again, which then opens Intuiflow. Saved in-progress counts are kept for when it comes
+                        back on. Requires write access, and each change is logged.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Welcome pop-up switch</h3>
+                    <p class="text-gray-700">
+                        When on, every scan that opens the portal first shows a pop-up telling operators that their
+                        work is now recorded in the portal, not directly in Intuiflow. They can close it or open the
+                        operator how-to. It appears on every scan until you turn it off, so use it while operators are
+                        getting used to the portal. It is not shown for Intuiflow-only orders or while the portal is off.
+                        It saves on its own, requires write access, and each change is logged.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Excluded Operations</h3>
+                    <p class="text-gray-700">
+                        Resources that are transacted directly in Intuiflow, not in the portal (for example Kitting).
+                        They are matched by name. The resources before and after an excluded one connect directly, so
+                        it never holds up a batch. The final resource can never be excluded.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Late Reason Codes</h3>
+                    <p class="text-gray-700">
+                        The reasons offered when a receive into a buffer is late. These are your own list; they do not
+                        need to match anything set up in Intuiflow. The chosen reason is sent with the receive.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Operators</h3>
+                    <p class="text-gray-700">
+                        The names in the portal's name dropdown. List the resources each person works at
+                        (comma-separated, matched by name), or leave it blank to show them everywhere. Operators can add
+                        their own name from the portal. It appears here, linked to the resource they were at.
+                    </p>
+                </div>
+            </div>
+            <p class="text-gray-700">Click <span class="font-semibold">Save Settings</span> after changing the lists. The two switches save on their own.</p>
+        </div>
+
+        <!-- 8. Methodology -->
+        <div id="methodology" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">8. How the Portal Records Work</h2>
+            <p class="text-gray-700 mb-4">
+                Background for admins and Scheduling. Operators do not need this.
+            </p>
+            <div class="space-y-3 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Intuiflow is the record</h3>
+                    <p class="text-gray-700">
+                        The portal keeps no separate copy of quantities. Every time a card is opened, the portal re-reads
+                        the order's Intuiflow transactions and rebuilds where each batch stands. Corrections made directly
+                        in Intuiflow by Scheduling therefore show up in the portal straight away.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">One start and one complete per batch, per resource</h3>
+                    <p class="text-gray-700">
+                        Each batch gets one Start, for the full quantity received, and one Complete, for the good quantity.
+                        Scrap is the difference between the two. If parts never arrived, the operator still starts the full
+                        batch, and the shortfall becomes scrap at that resource.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Partial counts stay in the portal</h3>
+                    <p class="text-gray-700">
+                        "Batch still in progress" saves a running count in the portal only, for example at a shift change.
+                        Nothing reaches Intuiflow until the batch is finished, and then the total goes in as one Complete.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Which card did what</h3>
+                    <p class="text-gray-700">
+                        Each portal entry's Intuiflow Notes start with <span class="font-mono bg-gray-100 px-1 rounded">RC1|card|batch|name|</span>,
+                        followed by the operator's note. This is how the portal attributes entries to a card. Intuiflow keeps
+                        only 255 characters, so the operator's note is shortened to fit. Do not edit these notes in Intuiflow.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Last batch is automatic</h3>
+                    <p class="text-gray-700">
+                        Operators never mark the last batch. At each resource, the portal counts the batches still alive
+                        (batches scrapped entirely upstream drop out). The Complete that accounts for the final one is sent
+                        to Intuiflow as the last batch.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Buffered resources and late reasons</h3>
+                    <p class="text-gray-700">
+                        At a buffered resource, including the final resource, the portal records the Receive together with
+                        the Start. If the buffer's receive date has passed, the operator must pick a late reason. If someone
+                        has already received into a mid-routing buffer directly in Intuiflow, the portal leaves receives at
+                        that resource to Intuiflow.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Undo</h3>
+                    <p class="text-gray-700">
+                        Operators can undo only their card's latest step: first Undo Completion, then, separately, Undo Start.
+                        An undo voids the entry in Intuiflow and cannot be reversed. To put it back, the operator enters it
+                        again, and it is timed at that moment. Anything older has to be corrected by Scheduling in Intuiflow.
+                    </p>
+                </div>
+            </div>
+            <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
+                <span class="font-semibold">Exceptions:</span> the portal allows, but logs as exceptions, starting more parts
+                than were completed into a resource (over-receipt) and starting a resource before the earlier ones are done
+                (the skipped resources are listed).
+            </div>
+        </div>
+
+        <!-- 9. Outside the Portal -->
+        <div id="outside" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">9. Work Entered Outside the Portal</h2>
+            <div class="space-y-3 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">Intuiflow-only orders</h3>
+                    <p class="text-gray-700 mb-2">
+                        An order is marked Intuiflow-only when, on the first scan the portal sees:
+                    </p>
+                    <ul class="list-disc list-inside text-gray-700 space-y-1 ml-2 mb-2">
+                        <li>it has no portal entries, and</li>
+                        <li>it has a start or complete entered in Intuiflow at a portal resource, or a receive at the final resource.</li>
+                    </ul>
+                    <p class="text-gray-700">
+                        Entries at excluded resources and receives at mid-routing buffers do not count. A marked order's
+                        cards keep opening Intuiflow until the order closes. This typically happens to orders already
+                        underway when the portal is turned on. Once the portal has recorded anything on an order, it is
+                        never marked.
+                    </p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800 mb-1">"Not tracked" warnings</h3>
+                    <p class="text-gray-700">
+                        Entries made directly in Intuiflow on a portal order (for example while the portal was turned off)
+                        cannot be tied to a card. Order totals remain correct, but the affected resources show a
+                        "Not tracked" tag. In that case the portal does not pick the operator's resource for them. Avoid
+                        mixing the two on the same order where possible.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 10. Logs & Notifications -->
+        <div id="logs" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">10. Logs &amp; Notifications</h2>
+            <p class="text-gray-700 mb-4">
+                The <span class="font-semibold">Logs and Notifications</span> card at the top of the main page is collapsed
+                by default. Its bubbles show how many entries each log holds. Click an entry to see its details.
+            </p>
+            <div class="space-y-3 mb-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-red-600 mb-1">Errors</h3>
+                    <p class="text-gray-700">Intuiflow rejections or outages, failed undos or closes, failed emails, and application errors (with the technical details).</p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-yellow-600 mb-1">Exceptions</h3>
+                    <p class="text-gray-700">Accepted warnings for Scheduling to review: over-receipts and starts ahead of the routing.</p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-green-600 mb-1">Logs</h3>
+                    <p class="text-gray-700">
+                        Every portal transaction, undo, saved count and close, plus admin actions: registering, assigning,
+                        replacing, completing the wizard, automatic card release, portal on/off and welcome pop-up changes, and
+                        orders marked Intuiflow-only.
+                    </p>
+                </div>
+            </div>
+            <div class="mb-4">
+                <h3 class="text-lg font-semibold text-gray-800 mb-2">Notifications tab:</h3>
+                <ul class="list-disc list-inside text-gray-700 space-y-1 ml-4">
+                    <li><span class="font-semibold">Errors</span> and <span class="font-semibold">Exceptions</span> are emailed as they happen.</li>
+                    <li><span class="font-semibold">Transactions</span> are emailed as a summary every hour, on the hour, including hours with nothing to report.</li>
+                    <li>Each type has its own on/off switch and recipient list. Turning a type on requires at least one recipient.</li>
+                </ul>
+            </div>
+            <div class="bg-blue-50 border border-blue-200 rounded p-4">
+                <span class="font-semibold">Retention:</span> entries are kept for 2 weeks. Use Refresh to load new entries and
+                Clear to empty a log (write access required). While the portal is off, scans and work done in Intuiflow are
+                not logged; admin actions still are.
+            </div>
+        </div>
+
+        <!-- 11. Troubleshooting -->
+        <div id="troubleshooting" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">11. Troubleshooting</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/3">What you see</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">What to do</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 text-gray-700">
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Portal down badge</td>
+                            <td class="px-3 py-2">The server is missing its time zone data, so scans fall back to Intuiflow. The red banner names the problem. Contact <span class="font-semibold">Scheduling or IT</span> to install the missing requirements (the Update &amp; Restart button in Settings does this).</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">"Missing batch size / number of batches"</td>
+                            <td class="px-3 py-2">The order's cards were assigned without a batch size, usually while the portal was off. The batch count is stored when the first card is assigned and is not re-read afterwards. Set the batch size in Intuiflow and contact <span class="font-semibold">Scheduling or IT</span> to refresh the stored count.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">"Only X of Y cards are assigned"</td>
+                            <td class="px-3 py-2">Some batches have no card. Add the missing cards in the Assign wizard.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">"Intuiflow could not be reached"</td>
+                            <td class="px-3 py-2">The portal retries automatically. If it persists, contact <span class="font-semibold">Scheduling or IT</span>. Repeated outages appear in the Errors log.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">"Not tracked" or incomplete batch tracking</td>
+                            <td class="px-3 py-2">Entries were made directly in Intuiflow (section 9). Totals are correct; correct individual entries in Intuiflow if needed.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Operator entered something wrong at an earlier resource</td>
+                            <td class="px-3 py-2">The portal can only undo the latest step. Void or correct the entry in Intuiflow; the portal picks up the change on the next scan.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Cards still assigned to a closed order</td>
+                            <td class="px-3 py-2">They are released within 10 minutes. If they are not, check the Errors log and contact <span class="font-semibold">Scheduling or IT</span>.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bg-orange-50 border border-orange-200 rounded p-4 mt-4">
+                <span class="font-semibold">Technical issues</span> with the portal or this page (errors, outages,
+                anything not covered here) should be escalated to <span class="font-semibold">Scheduling or IT</span>.
+            </div>
+        </div>
+
+        <!-- Back button -->
+        <div class="text-center mb-6">
+            <a href="{{ url_for('routing_cards.index') }}"
+               class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg transition text-lg inline-block">
+                Back to App
+            </a>
+        </div>
+
+    </div>
+</div>
+{% endblock %}

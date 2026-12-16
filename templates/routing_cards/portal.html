@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+
+{% block title %}Card {{ card_id }} — Routing Portal{% endblock %}
+
+{% block content %}
+<div class="min-h-screen p-4 sm:p-6">
+    <div class="max-w-7xl mx-auto">
+
+        <!-- Non-destructive banner (updated elsewhere / closed / unreachable) -->
+        <div id="portal-banner" class="hidden rounded-lg px-4 py-3 mb-4 text-sm"></div>
+
+        <!-- Loading / terminal states -->
+        <div id="portal-message" class="bg-white rounded-lg shadow-md p-10 text-center mb-6">
+            <span class="inline-block w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></span>
+            <p class="text-gray-500">Loading card {{ card_id }}…</p>
+        </div>
+
+        <div id="portal-main" class="hidden space-y-5">
+          <!-- Two columns on wide screens: order + batch info left, transaction entry right (stacked on narrow) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+           <div class="space-y-5 min-w-0">
+
+            <!-- ============ Work Order Info ============ -->
+            <section class="bg-white rounded-lg shadow-md border-t-4 border-blue-500 p-6">
+                <p class="text-xs font-bold text-blue-600 uppercase tracking-wider mb-3">Work Order Info</p>
+                <div>
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Work Order</p>
+                    <p id="h-order" class="text-3xl font-bold text-gray-800 font-mono"></p>
+                </div>
+                <div class="mt-3">
+                    <p id="h-part" class="font-mono font-semibold text-lg text-gray-800"></p>
+                    <p id="h-desc" class="text-gray-600"></p>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mt-5 pt-4 border-t text-sm" id="h-grid"></div>
+                <div id="h-raw" class="hidden mt-4 text-sm">
+                    <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Raw Material</span>
+                    <span id="h-raw-text" class="font-semibold text-gray-800 whitespace-pre-line break-words"></span>
+                </div>
+                <div id="h-cards-warning" class="hidden mt-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 text-sm"></div>
+                <div class="mt-4 border-t pt-3">
+                    <button type="button" onclick="toggleSection('order-routing-list', 'order-routing-arrow')" class="flex items-center gap-2 text-sm font-semibold text-blue-600 hover:underline">
+                        <svg id="order-routing-arrow" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                        Routing
+                    </button>
+                    <div id="order-routing-list" class="hidden mt-3 overflow-x-auto"></div>
+                </div>
+                <div class="mt-3 border-t pt-3">
+                    <button type="button" onclick="toggleSection('order-entries-list', 'order-entries-arrow')" class="flex items-center gap-2 text-sm font-semibold text-blue-600 hover:underline">
+                        <svg id="order-entries-arrow" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                        Order Transactions <span id="order-entries-count" class="font-normal text-gray-500"></span>
+                    </button>
+                    <div id="order-entries-list" class="hidden mt-3 overflow-x-auto"></div>
+                </div>
+            </section>
+
+            <!-- ============ Batch Info ============ -->
+            <section class="bg-white rounded-lg shadow-md border-t-4 border-blue-500 p-6">
+                <p class="text-xs font-bold text-blue-600 uppercase tracking-wider mb-3">Batch Info</p>
+                <div class="flex flex-wrap items-end gap-x-10 gap-y-3">
+                    <div>
+                        <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Batch</p>
+                        <p id="h-batch" class="text-3xl font-bold text-gray-800"></p>
+                    </div>
+                    <div>
+                        <p class="text-xs font-medium text-gray-500 uppercase tracking-wider">Card ID</p>
+                        <p id="h-card" class="text-3xl font-bold text-gray-800 font-mono"></p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mt-5 pt-4 border-t text-sm">
+                    <div>
+                        <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Current Good Quantity</span>
+                        <span id="b-current" class="font-semibold text-gray-800"></span>
+                    </div>
+                    <div>
+                        <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Current Scrap Quantity</span>
+                        <span id="b-scrap" class="font-semibold text-gray-800"></span>
+                    </div>
+                </div>
+                <div class="mt-4 border-t pt-3">
+                    <button type="button" onclick="toggleSection('routing-list', 'routing-arrow')" class="flex items-center gap-2 text-sm font-semibold text-blue-600 hover:underline">
+                        <svg id="routing-arrow" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                        Routing
+                    </button>
+                    <div id="routing-list" class="hidden mt-3 overflow-x-auto"></div>
+                </div>
+                <div class="mt-3 border-t pt-3">
+                    <button type="button" onclick="toggleSection('entries-list', 'entries-arrow')" class="flex items-center gap-2 text-sm font-semibold text-blue-600 hover:underline">
+                        <svg id="entries-arrow" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                        Batch Transactions <span id="entries-count" class="font-normal text-gray-500"></span>
+                    </button>
+                    <div id="entries-list" class="hidden mt-3 overflow-x-auto"></div>
+                </div>
+            </section>
+
+           </div>
+
+           <div class="min-w-0">
+            <!-- ============ Transaction Info ============ -->
+            <section class="bg-white rounded-lg shadow-md border-t-4 border-emerald-500 p-6">
+                <div class="flex items-start justify-between gap-3 mb-3">
+                    <p class="text-xs font-bold text-emerald-600 uppercase tracking-wider">Transaction Info</p>
+                    <button id="undo-btn" type="button" onclick="undoStep()"
+                            class="hidden bg-red-500 hover:bg-red-700 text-white text-xs font-bold py-1 px-3 rounded transition disabled:opacity-50 disabled:cursor-not-allowed"></button>
+                </div>
+                <label for="resource-select" class="block text-sm font-semibold text-gray-700 mb-1">Select the resource you are at</label>
+                <select id="resource-select"
+                        class="w-full border-2 border-blue-300 rounded-lg p-3 text-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"></select>
+                <div id="select-note" class="hidden mt-2 text-sm rounded-lg px-3 py-2"></div>
+
+                <div id="op-panel" class="hidden">
+                    <!-- Order progress at the selected resource (red once this batch is the last one) -->
+                    <div id="op-progress" class="hidden mt-5">
+                        <div class="flex items-baseline justify-between gap-3 text-sm mb-1">
+                            <span id="op-progress-label" class="font-semibold text-gray-700"></span>
+                            <span id="op-progress-qty" class="text-gray-500"></span>
+                        </div>
+                        <div class="h-3 bg-gray-200 rounded-full overflow-hidden">
+                            <div id="op-progress-bar" class="h-full rounded-full transition-all duration-500" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <div id="op-stats" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5 text-sm">
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Total quantity completed</span>
+                            <span id="d-remaining" class="text-xl font-bold text-gray-800"></span>
+                        </div>
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Batches finished here</span>
+                            <span id="d-batches" class="text-xl font-bold text-gray-800"></span>
+                        </div>
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <span class="text-gray-500 block text-xs uppercase tracking-wider mb-0.5">Deliver this batch to</span>
+                            <span id="d-deliver" class="text-xl font-bold text-gray-800"></span>
+                        </div>
+                    </div>
+                    <div id="op-warnings" class="mt-4 space-y-2"></div>
+
+                    <!-- Phase-specific form -->
+                    <div id="form-area" class="mt-5"></div>
+
+                    <!-- Name + notes (shared by every entry form) -->
+                    <div id="entry-common" class="hidden mt-5 space-y-4">
+                        <div>
+                            <label for="op-name" class="block text-sm font-semibold text-gray-700 mb-1">Your name</label>
+                            <div id="op-name-wrap"></div>
+                        </div>
+                        <div>
+                            <label for="op-note" class="block text-sm font-semibold text-gray-700 mb-1">
+                                Notes <span class="font-normal text-gray-400">(optional)</span>
+                            </label>
+                            <textarea id="op-note" rows="2"
+                                      class="w-full border border-gray-300 rounded-lg p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"></textarea>
+                            <div class="flex justify-between gap-3 text-xs">
+                                <p id="op-note-trim" class="hidden text-amber-700 font-medium"></p>
+                                <p class="text-gray-400 ml-auto"><span id="op-note-count">0</span> / <span id="op-note-max">0</span></p>
+                            </div>
+                        </div>
+                        <div id="submit-error" class="hidden text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></div>
+                        <button id="submit-btn" type="button" onclick="submitEntry()"
+                                class="w-full bg-blue-500 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition text-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                            Submit
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+           </div>
+          </div>
+
+            <!-- Footer -->
+            <div class="text-sm text-gray-500 text-center space-y-1 pb-6">
+                <p>Entered something wrong at the latest resource? Select it and use <span class="font-semibold">Undo Start</span> / <span class="font-semibold">Undo Completion</span>, then enter it again. Anything earlier: contact <span class="font-semibold">IT or Scheduling</span>.</p>
+                <p id="footer-link"></p>
+                <p><a href="{{ url_for('routing_cards.portal_how_to', card=card_id) }}" class="text-blue-600 hover:underline font-semibold">How to use the portal</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Refresh overlay (after a transaction) -->
+<div id="loading-overlay" class="hidden fixed inset-0 bg-white/80 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl border max-w-sm w-full p-6 text-center">
+        <span class="inline-block w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></span>
+        <p id="loading-text" class="font-semibold text-gray-700">Refreshing from Intuiflow…</p>
+        <div class="mt-4 h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div class="h-full w-1/3 bg-blue-500 rounded-full portal-progress"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Welcome pop-up (Portal Settings → Welcome pop-up) -->
+<div id="welcome-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+     role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 border-t-4 border-blue-500">
+        <h2 id="welcome-title" class="text-xl font-bold text-gray-800 mb-3">Record your work here</h2>
+        <div class="space-y-2 text-gray-700">
+            <p>Starts and completions for this card are now done in this portal. It records them in Intuiflow for you.</p>
+            <p class="font-semibold">Please don't enter them directly in Intuiflow.</p>
+            <p>New to the portal? The how-to explains each step.</p>
+        </div>
+        <div class="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+            <a href="{{ url_for('routing_cards.portal_how_to', card=card_id) }}"
+               class="text-center bg-white border border-blue-500 text-blue-600 hover:bg-blue-50 font-bold py-2 px-4 rounded transition">
+                Open the how-to
+            </a>
+            <button type="button" onclick="closeWelcome()"
+                    class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition">
+                Got it
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Success modal -->
+<div id="success-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+        <h2 id="success-title" class="text-xl font-bold text-green-700 mb-2">Recorded in Intuiflow</h2>
+        <div id="success-body" class="text-sm text-gray-700 space-y-2"></div>
+        <p id="success-link" class="text-xs text-gray-500 mt-4"></p>
+        <button type="button" onclick="closeSuccess()"
+                class="mt-5 w-full bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded transition">OK</button>
+    </div>
+</div>
+
+<style>
+    .portal-progress { animation: portal-progress 1.2s ease-in-out infinite; }
+    @keyframes portal-progress {
+        0%   { transform: translateX(-100%); }
+        100% { transform: translateX(300%); }
+    }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.ROUTING_PORTAL_CONFIG = {
+    card_id:      {{ card_id | tojson }},
+    poll_seconds: {{ poll_seconds | int }},
+    timezone:     {{ plant_timezone | tojson }},
+    state_url:    {{ url_for('routing_cards.portal_state', card_id=card_id) | tojson }},
+    submit_url:   {{ url_for('routing_cards.portal_submit', card_id=card_id) | tojson }},
+    void_url:     {{ url_for('routing_cards.portal_void', card_id=card_id) | tojson }},
+    close_url:    {{ url_for('routing_cards.portal_close', card_id=card_id) | tojson }},
+};
+</script>
+<script src="{{ url_for('static', filename='js/rc_dialog.js') }}"></script>
+<script src="{{ url_for('static', filename='js/routing_portal.js') }}"></script>
+{% endblock %}

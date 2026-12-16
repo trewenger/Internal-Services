@@ -59,6 +59,13 @@ class Config:
     INTUIFLOW_WORKORDER_BASE_URL = os.getenv('INTUIFLOW_WORKORDER_BASE_URL', '')
     INTUIFLOW_LOCATION           = os.getenv('INTUIFLOW_LOCATION', '')
     CARD_HOST_BASE_URL           = os.getenv('CARD_HOST_BASE_URL', 'https://RWAS01')
+    # Transactional portal: switched on/off from the routing cards Portal Settings card (stored in
+    # routing_portal_config.json). The old ROUTING_PORTAL_ENABLED env var is only read once to seed it.
+    ROUTING_PORTAL_POLL_SECONDS       = int(os.getenv('ROUTING_PORTAL_POLL_SECONDS', 30))
+    ROUTING_PORTAL_DETAIL_TTL_SECONDS = int(os.getenv('ROUTING_PORTAL_DETAIL_TTL_SECONDS', 60))
+    # Intuiflow stamps dates (EntryDate, ScheduledReceiptAtBuffer, PromiseDate) in plant wall-clock time
+    # but labels them "Z". Every reader treats the clock value as this zone and ignores the offset.
+    INTUIFLOW_TIMEZONE                = os.getenv('INTUIFLOW_TIMEZONE', 'America/Los_Angeles')
 
     # OneDrive Shortcuts service — mass-removal guard. A sync skips removing users who left its
     # targets if that would remove more than max(GUARD_MIN, GUARD_PCT% of its tracked users) in one run.

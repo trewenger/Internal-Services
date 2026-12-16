@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+
+{% block title %}How To Guide - Routing Portal{% endblock %}
+
+{% block content %}
+{% set back_url = url_for('routing_cards.resolve', card_id=card_id) if card_id else None %}
+<div class="min-h-screen p-6 bg-gray-100">
+    <div class="max-w-5xl mx-auto">
+
+        <!-- Header -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <div class="flex justify-between items-center gap-4">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">How To Guide</h1>
+                    <p class="text-gray-600 mt-1">Recording your work with a routing card</p>
+                </div>
+                {% if back_url %}
+                <div>
+                    <a href="{{ back_url }}"
+                       class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded transition whitespace-nowrap">
+                        Back to Card
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Table of Contents -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+            <h2 class="text-xl font-bold text-blue-900 mb-4">Table of Contents</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-blue-700">
+                <a href="#basics" class="hover:underline">1. The Basics</a>
+                <a href="#screen" class="hover:underline">2. The Screen</a>
+                <a href="#start" class="hover:underline">3. Starting a Batch</a>
+                <a href="#complete" class="hover:underline">4. Completing a Batch</a>
+                <a href="#in-progress" class="hover:underline">5. Handing Off a Batch</a>
+                <a href="#name" class="hover:underline">6. Your Name &amp; Notes</a>
+                <a href="#undo" class="hover:underline">7. Fixing a Mistake</a>
+                <a href="#last-batch" class="hover:underline">8. Last Batch &amp; Closing the Order</a>
+                <a href="#messages" class="hover:underline">9. Messages You May See</a>
+            </div>
+        </div>
+
+        <!-- 1. Basics -->
+        <div id="basics" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">1. The Basics</h2>
+            <p class="text-gray-700 mb-4">
+                Every batch travels with a routing card. Scan the card's QR code at each resource to open its page,
+                then record your work there. The portal sends it to Intuiflow for you.
+            </p>
+            <div class="bg-gray-50 border rounded p-4">
+                <h3 class="font-semibold text-gray-800 mb-3">At every resource:</h3>
+                <div class="space-y-3">
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
+                        <p class="text-gray-700">When the batch arrives, scan the card and <span class="font-semibold">Start</span> it.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
+                        <p class="text-gray-700">When the work is done, scan the card again and <span class="font-semibold">Complete</span> it with the good quantity.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
+                        <p class="text-gray-700">Deliver the batch and its card to the resource shown under <span class="font-semibold">Deliver this batch to</span>.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. The Screen -->
+        <div id="screen" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">2. The Screen</h2>
+            <div class="space-y-3">
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Work Order Info</h3>
+                    <p class="text-gray-700">The order, part and quantities, the full routing, and every entry on the order.</p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-blue-600 mb-1">Batch Info</h3>
+                    <p class="text-gray-700">This card's batch number, its current good and scrap quantities, and what has been recorded for this batch.</p>
+                </div>
+                <div class="border rounded-lg p-4">
+                    <h3 class="text-lg font-semibold text-emerald-600 mb-1">Transaction Info</h3>
+                    <p class="text-gray-700">
+                        Where you record your work. Your resource is normally selected for you. If it isn't, or it's the
+                        wrong one, choose it from <span class="font-semibold">Select the resource you are at</span>.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. Starting -->
+        <div id="start" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">3. Starting a Batch</h2>
+            <p class="text-gray-700 mb-4">
+                The start quantity is filled in for you: the whole batch. Choose your name and press
+                <span class="font-semibold">Start batch</span>.
+            </p>
+            <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
+                <li><span class="font-semibold">Fewer parts than shown?</span> Start the full batch anyway. The missing parts are counted as scrap when you complete.</li>
+                <li><span class="font-semibold">More parts than shown?</span> Tick <span class="font-semibold">I have more parts than this</span> and enter the actual count. Scheduling is notified to check it.</li>
+                <li><span class="font-semibold">Late reason:</span> at some resources the start also receives the parts. If that is late, pick a reason from the list before you can submit.</li>
+            </ul>
+            <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
+                <span class="font-semibold">Heads up:</span> if the previous resource hasn't completed this batch, you will see a
+                warning. Check you scanned the right card before starting.
+            </div>
+        </div>
+
+        <!-- 4. Completing -->
+        <div id="complete" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">4. Completing a Batch</h2>
+            <p class="text-gray-700 mb-4">
+                Enter the number of good parts in <span class="font-semibold">Good Quantity</span>, choose your name and submit.
+            </p>
+            <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
+                <li><span class="font-semibold">Scrap</span> is worked out for you: parts started minus good parts. You are asked to confirm it. Remove scrapped parts from the batch.</li>
+                <li><span class="font-semibold">Whole batch scrapped?</span> Enter 0. Return the card; the batch goes no further.</li>
+                <li>You cannot complete more parts than were started.</li>
+            </ul>
+            <div class="bg-blue-50 border border-blue-200 rounded p-4">
+                <span class="font-semibold">Tip:</span> after submitting, the screen shows where to deliver the batch next.
+            </div>
+        </div>
+
+        <!-- 5. In progress -->
+        <div id="in-progress" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">5. Handing Off a Batch</h2>
+            <p class="text-gray-700 mb-4">
+                If you can't finish the batch (for example at a shift change), enter how many good parts you have
+                completed so far and tick <span class="font-semibold">Batch still in progress</span>. The count is saved and the
+                batch stays open. The next person scans the card and continues from your count.
+            </p>
+            <div class="bg-yellow-50 border border-yellow-200 rounded p-4">
+                <span class="font-semibold">Note:</span> saved counts are added together and recorded only when the batch is
+                finished. To remove a count you saved by mistake, use <span class="font-semibold">Undo last saved count</span>.
+            </div>
+        </div>
+
+        <!-- 6. Name & Notes -->
+        <div id="name" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">6. Your Name &amp; Notes</h2>
+            <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2">
+                <li>Choose your name from the list. Not listed? Pick <span class="font-semibold">+ My name isn't listed — add it</span> and type your <span class="font-semibold">first and last name</span>. It is saved for next time.</li>
+                <li><span class="font-semibold">Notes</span> are optional. Space is limited, so keep them short. The counter shows how much room is left.</li>
+            </ul>
+        </div>
+
+        <!-- 7. Undo -->
+        <div id="undo" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">7. Fixing a Mistake</h2>
+            <p class="text-gray-700 mb-4">
+                You can undo only the latest entry for this card. Select that resource and press the red button at the
+                top of Transaction Info:
+            </p>
+            <ul class="list-disc list-inside text-gray-700 space-y-2 ml-2 mb-4">
+                <li><span class="font-semibold">Undo Completion</span> — the batch goes back to started.</li>
+                <li><span class="font-semibold">Undo Start</span> — available once there is no completion to undo.</li>
+            </ul>
+            <p class="text-gray-700 mb-4">Then enter it again correctly.</p>
+            <div class="bg-orange-50 border border-orange-200 rounded p-4">
+                <span class="font-semibold">Important:</span> an undo can't be reversed. For a mistake at an earlier
+                resource, contact <span class="font-semibold">Scheduling or IT</span>.
+            </div>
+        </div>
+
+        <!-- 8. Last Batch -->
+        <div id="last-batch" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">8. Last Batch &amp; Closing the Order</h2>
+            <p class="text-gray-700 mb-4">
+                You never need to mark the last batch. The portal tells you when yours is the last one at a resource,
+                and the progress bar turns red.
+            </p>
+            <p class="text-gray-700 mb-4">
+                When the last batch is completed at the final resource, you are asked to
+                <span class="font-semibold">close the work order</span>. If other cards still have parts in progress, you are
+                shown which ones first.
+            </p>
+            <div class="bg-blue-50 border border-blue-200 rounded p-4">
+                <span class="font-semibold">After closing:</span> return all of the order's cards to staging.
+            </div>
+        </div>
+
+        <!-- 9. Messages -->
+        <div id="messages" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">9. Messages You May See</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/3">Message</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">What to do</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 text-gray-700">
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Not recorded</td>
+                            <td class="px-3 py-2">Nothing was saved. Read the reason, fix it if you can, and try again. If it keeps failing, contact <span class="font-semibold">Scheduling or IT</span>.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">This batch was updated elsewhere</td>
+                            <td class="px-3 py-2">Someone else recorded something on this card. Reload and check before continuing.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Intuiflow could not be reached</td>
+                            <td class="px-3 py-2">The portal keeps retrying. Wait a moment. If it lasts, contact <span class="font-semibold">Scheduling or IT</span>.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Record missing Receive</td>
+                            <td class="px-3 py-2">Your start was saved but the receive was not. Press the button to finish it. If it fails again, contact <span class="font-semibold">Scheduling or IT</span>.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Pick the resource you are at</td>
+                            <td class="px-3 py-2">The portal couldn't tell where the batch is. Choose your resource from the list.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Order is closed / card not assigned</td>
+                            <td class="px-3 py-2">Nothing more can be recorded. Return the card to staging.</td>
+                        </tr>
+                        <tr>
+                            <td class="px-3 py-2 font-semibold">Portal turned off, or order is run in Intuiflow</td>
+                            <td class="px-3 py-2">Scan the card again. It opens the order in Intuiflow; record your work there.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bg-orange-50 border border-orange-200 rounded p-4 mt-4">
+                <span class="font-semibold">Something not working?</span> For any problem with the portal or a card
+                that isn't covered here, contact <span class="font-semibold">Scheduling or IT</span>.
+            </div>
+        </div>
+
+        {% if back_url %}
+        <!-- Back button -->
+        <div class="text-center mb-6">
+            <a href="{{ back_url }}"
+               class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg transition text-lg inline-block">
+                Back to Card
+            </a>
+        </div>
+        {% endif %}
+
+    </div>
+</div>
+{% endblock %}

@@ -71,3 +71,5 @@ update_and_restart_service.bat
 raspi-kiosk-setup.md
 API_Service_Network/InventoryAudit
 API_Service_Network/DigitalRoutingCardManager/routing_cards.json
+API_Service_Network/DigitalRoutingCardManager/routing_portal_config.json
+API_Service_Network/DigitalRoutingCardManager/routing_cards_log.json

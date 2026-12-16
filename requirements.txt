@@ -37,5 +37,8 @@ cryptography
 # Custom email templates:
 Pillow
 
+# IANA time zones for zoneinfo (Windows has no system tz database) — Intuiflow plant time
+tzdata
+
 # Editable shared library
 # Install separately: pip install -e ./API_Service_Network

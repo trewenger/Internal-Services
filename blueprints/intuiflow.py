@@ -1,5 +1,3 @@
-import base64
-import io
 import logging
 import os
 import threading
@@ -15,6 +13,7 @@ from API_Service_Network.Intuiflow.update_work_orders    import UpdateWorkOrders
 from API_Service_Network.Intuiflow.upload_fb_files       import UploadFbFiles
 from blueprints.auth import access_required, login_required
 from common.Clients.Email.EmailApi import send_email
+from common.Utils.EmailTemplate import email_wrap
 from config import Config
 
 intuiflow_bp = Blueprint('intuiflow', __name__)
@@ -23,25 +22,6 @@ logger = logging.getLogger(__name__)
 # Instantiate data objects at module level
 intuiflow_config = IntuiflowConfig()
 intuiflow_log    = IntuiflowLog()
-
-# Load and resize branded email images once at startup
-def _load_img(filename: str, target_width: int = 600) -> str:
-    from PIL import Image
-    path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', 'API_Service_Network',
-                                         'src', 'common', 'Clients', 'Email', 'sources', filename))
-    with Image.open(path) as img:
-        w, h = img.size
-        if w != target_width:
-            new_h = round(h * target_width / w)
-            img = img.resize((target_width, new_h), Image.LANCZOS)
-        fmt = 'JPEG' if filename.lower().endswith('.jpg') else 'PNG'
-        mime = 'image/jpeg' if fmt == 'JPEG' else 'image/png'
-        buf = io.BytesIO()
-        img.save(buf, format=fmt)
-        return f'data:{mime};base64,' + base64.b64encode(buf.getvalue()).decode()
-
-_HEADER_IMG = _load_img('radian_header.png')
-_FOOTER_IMG = _load_img('radian_footer.jpg')
 
 _PIPELINE_NAMES = {'full-sync', 'partial-sync'}
 _pipeline_lock  = threading.Lock()  # one pipeline at a time; modules blocked while held
@@ -55,53 +35,8 @@ _ALL_NAMES = {
 # ============================================================================
 
 def _email_wrap(title:str, subtitle:str, body_html:str) -> str:
-    """Wrap email content with the Radian branded header and footer."""
-    return f"""
-<!DOCTYPE html>
-<html xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch><o:AllowPNG/></o:OfficeDocumentSettings></xml><![endif]-->
-  <style>
-    body {{ margin:0; padding:0; background-color:#ffffff; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }}
-    table {{ border-collapse:collapse; mso-table-lspace:0pt; mso-table-rspace:0pt; }}
-    img {{ border:0; display:block; -ms-interpolation-mode:bicubic; }}
-  </style>
-</head>
-<body style="margin:0;padding:0;background-color:#ffffff;">
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;">
-
-        <!-- Header image -->
-        <tr><td style="line-height:0;font-size:0;padding:0;"><img src="{_HEADER_IMG}" alt="Radian" width="600" style="display:block;width:600px;border:0;"></td></tr>
-
-        <!-- Content card -->
-        <tr><td style="background-color:#000000;padding:14px 32px 16px 32px;">
-
-          <p style="margin:0 0 4px 0;font-size:11px;font-weight:700;letter-spacing:2px;
-                     text-transform:uppercase;color:#6b7280;">INTUIFLOW</p>
-          <h1 style="margin:0 0 16px 0;font-size:22px;font-weight:700;color:#FEC303;">{title}</h1>
-
-          <p style="margin:0 0 20px 0;font-size:13px;color:#9ca3af;">{subtitle}</p>
-
-          {body_html}
-
-          <p style="margin:24px 0 0 0;mso-margin-bottom-alt:0;font-size:11px;color:#6b7280;border-top:1px solid #374151;padding-top:16px;">
-            This is an automated notification from Radian Internal Services.
-          </p>
-
-        </td></tr>
-
-        <!-- Footer image -->
-        <tr><td style="padding:0;line-height:0;font-size:0;"><img src="{_FOOTER_IMG}" alt="" width="600" style="display:block;width:600px;border:0;"></td></tr>
-
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>"""
+    """Wrap email content with the Radian branded header and footer (shared template)."""
+    return email_wrap(title, subtitle, body_html, eyebrow='INTUIFLOW')
 
 def _maybe_notify(cfg:dict, success:bool, log_data:dict) -> None:
     mode       = cfg.get('notify_mode', 'none')

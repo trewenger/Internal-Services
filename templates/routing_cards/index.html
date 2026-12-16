@@ -19,12 +19,236 @@
                     <h1 class="text-3xl font-bold text-gray-800">Digital Routing Card Manager</h1>
                     <p class="text-gray-600 mt-1">Manage physical routing cards and their work order assignments</p>
                 </div>
-                <div>
+                <div class="flex items-center gap-4">
+                    <a href="{{ url_for('routing_cards.how_to') }}" class="text-blue-600 hover:underline text-sm font-semibold">How To Guide</a>
                     <a href="{{ url_for('routing_cards.assign') }}"
                        class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition text-sm">
                         Assign Cards
                     </a>
                 </div>
+            </div>
+        </div>
+
+        <!-- Logs and Notifications -->
+        <div id="logs-card" class="bg-white rounded-lg shadow-md mb-6">
+            <div class="p-4 border-b cursor-pointer hover:bg-gray-50 transition" onclick="toggleLogsCard()">
+                <div class="flex justify-between items-center">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <h2 class="text-lg font-semibold text-gray-800">Logs and Notifications</h2>
+                        <span title="Errors" class="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded-full" id="log-bubble-errors">{{ log_counts.errors }}</span>
+                        <span title="Exceptions" class="bg-yellow-400 text-gray-900 text-xs font-bold px-2 py-1 rounded-full" id="log-bubble-exceptions">{{ log_counts.exceptions }}</span>
+                        <span title="Logs" class="bg-green-500 text-white text-xs font-bold px-2 py-1 rounded-full" id="log-bubble-logs">{{ log_counts.logs }}</span>
+                        <span class="text-sm text-gray-500">(Click to expand)</span>
+                    </div>
+                    <svg id="logs-card-arrow" class="w-5 h-5 text-gray-500 transform transition-transform"
+                         fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </div>
+            </div>
+            <div id="logs-card-content" class="hidden">
+                <!-- Tab bar -->
+                <div class="flex justify-center border-b px-5 pt-0">
+                    {% for tab_id, tab_label in [('logs', 'Logs'), ('notifications', 'Notifications')] %}
+                    <button id="logs-tab-btn-{{ tab_id }}" type="button" onclick="switchLogsTab('{{ tab_id }}')"
+                            class="px-4 py-3 text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700 transition -mb-px">
+                        {{ tab_label }}
+                    </button>
+                    {% endfor %}
+                </div>
+
+                <!-- Logs tab -->
+                <div id="logs-tab-logs" class="p-4 space-y-4">
+                    <p class="text-xs text-gray-500">Entries are kept for 2 weeks. Click an entry to expand it.</p>
+                    {% for cat, label, badge in [('errors', 'Errors', 'bg-red-500 text-white'),
+                                                 ('exceptions', 'Exceptions', 'bg-yellow-400 text-gray-900'),
+                                                 ('logs', 'Logs', 'bg-green-500 text-white')] %}
+                    <div class="border rounded-lg p-4 bg-gray-50">
+                        <div class="flex justify-between items-center mb-3">
+                            <div class="flex items-center gap-2">
+                                <label class="text-sm font-semibold text-gray-700">{{ label }}</label>
+                                <span id="log-count-{{ cat }}" class="{{ badge }} text-xs font-bold px-2 py-1 rounded-full">{{ log_counts[cat] }}</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="refreshActivityLogs()"
+                                        class="bg-green-500 hover:bg-green-700 text-white text-sm font-bold py-1 px-3 rounded transition">🔄 Refresh</button>
+                                {% if can_write %}
+                                <button type="button" onclick="clearActivityLogs('{{ cat }}')"
+                                        class="bg-gray-500 hover:bg-red-700 text-white text-sm font-bold py-1 px-3 rounded transition">🗑️ Clear All</button>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div id="log-entries-{{ cat }}" class="bg-white border rounded-lg p-3 overflow-y-auto"
+                             style="max-height: 300px; min-height: 80px;">
+                            <p class="text-sm text-gray-400 italic">Loading…</p>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Notifications tab -->
+                <div id="logs-tab-notifications" class="hidden p-4 space-y-6">
+                    {% for t, label, desc in [
+                        ('errors', 'Errors', 'Sent immediately: Intuiflow rejections and outages, failed undos/closes, and application errors (with tracebacks).'),
+                        ('exceptions', 'Exceptions', 'Sent immediately: accepted warnings — more parts started than received, and starts ahead of the routing.'),
+                        ('transactions', 'All transactions', 'Sent every hour on the hour: every logged transaction from the previous hour (an email is sent even when there were none).')] %}
+                    {% set cfg = notify_config[t] %}
+                    <div class="border rounded-lg p-4 bg-gray-50" data-notify-type="{{ t }}">
+                        <div class="flex justify-between items-start gap-4 mb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-gray-700 uppercase tracking-wider">{{ label }}</h3>
+                                <p class="text-xs text-gray-500 mt-1">{{ desc }}</p>
+                            </div>
+                            <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer shrink-0">
+                                <input type="checkbox" id="notify-enabled-{{ t }}" class="w-4 h-4 accent-blue-500"
+                                       {{ 'checked' if cfg.enabled }} {% if not can_write %}disabled{% endif %}>
+                                Send emails
+                            </label>
+                        </div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">Recipients</label>
+                        <div id="notify-chips-{{ t }}" class="flex flex-wrap gap-2 mb-2">
+                            {% for email in cfg.recipients %}
+                            <span data-email="{{ email }}"
+                                  class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-xs font-semibold px-3 py-1 rounded-full">
+                                {{ email }}
+                                {% if can_write %}<button type="button" onclick="this.parentElement.remove()"
+                                        class="ml-1 text-blue-500 hover:text-red-500 font-bold leading-none">×</button>{% endif %}
+                            </span>
+                            {% endfor %}
+                        </div>
+                        {% if can_write %}
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <input type="email" id="notify-input-{{ t }}" placeholder="email@example.com"
+                                   onkeydown="if(event.key==='Enter'){event.preventDefault();addNotifyRecipient('{{ t }}');}"
+                                   class="border rounded py-1.5 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-64">
+                            <button type="button" onclick="addNotifyRecipient('{{ t }}')"
+                                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold py-1.5 px-3 rounded transition">+ Add</button>
+                            <button type="button" onclick="saveNotify('{{ t }}')"
+                                    class="ml-auto bg-blue-500 hover:bg-blue-700 text-white text-sm font-bold py-1.5 px-4 rounded transition">Save</button>
+                        </div>
+                        {% endif %}
+                        <p id="notify-result-{{ t }}" class="hidden mt-2 text-sm"></p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Portal Settings -->
+        <div class="bg-white rounded-lg shadow-md mb-6">
+            <div class="p-4 border-b cursor-pointer hover:bg-gray-50 transition" onclick="togglePortalSettings()">
+                <div class="flex justify-between items-center">
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-lg font-semibold text-gray-800">Portal Settings</h2>
+                        <span id="portal-status-badge" class="text-xs font-bold px-3 py-1 rounded-full"></span>
+                        <span class="text-sm text-gray-500">(Click to expand)</span>
+                    </div>
+                    <svg id="portal-settings-arrow" class="w-5 h-5 text-gray-500 transform transition-transform"
+                         fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </div>
+            </div>
+            <!-- Shown without expanding: the portal is switched on but cannot run -->
+            <div id="portal-down-banner" class="hidden mx-4 my-3 bg-red-50 border border-red-300 text-red-800 rounded-lg px-4 py-3 text-sm">
+                <span class="font-bold">Routing portal is down.</span> <span id="portal-down-text">{{ portal_tz_error or '' }}</span>
+            </div>
+            <div id="portal-settings-content" class="hidden p-6">
+                <!-- On/off switch -->
+                <div class="flex items-center justify-between gap-4 border rounded-lg p-4 bg-gray-50">
+                    <div>
+                        <p class="text-sm font-semibold text-gray-800">Routing portal</p>
+                        <p class="text-xs text-gray-500">On: scanning a card opens the portal. Off: scans redirect to the work order in Intuiflow. Takes effect immediately.</p>
+                    </div>
+                    <button type="button" id="portal-enabled-toggle" role="switch" aria-checked="{{ 'true' if portal_enabled else 'false' }}"
+                            onclick="togglePortalEnabled()" {% if not can_write %}disabled{% endif %}
+                            class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition
+                                   {% if not can_write %}opacity-50 cursor-not-allowed{% endif %}">
+                        <span id="portal-enabled-knob" class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition"></span>
+                    </button>
+                </div>
+                <div id="portal-enabled-result" class="hidden mt-3"></div>
+
+                <div id="portal-settings-body" class="{{ '' if portal_enabled else 'hidden' }} mt-6">
+                <!-- Welcome pop-up switch -->
+                <div class="flex items-center justify-between gap-4 border rounded-lg p-4">
+                    <div>
+                        <p class="text-sm font-semibold text-gray-800">Welcome pop-up</p>
+                        <p class="text-xs text-gray-500">On: every scan that opens the portal first shows a pop-up explaining that work is now recorded here, with a link to the how-to. Turn it off once operators are used to the portal. Not shown for Intuiflow-only orders.</p>
+                    </div>
+                    <button type="button" id="portal-welcome-toggle" role="switch" aria-checked="{{ 'true' if portal_config.welcome_popup else 'false' }}"
+                            onclick="togglePortalWelcome()" {% if not can_write %}disabled{% endif %}
+                            class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition
+                                   {% if not can_write %}opacity-50 cursor-not-allowed{% endif %}">
+                        <span id="portal-welcome-knob" class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition"></span>
+                    </button>
+                </div>
+                <div id="portal-welcome-result" class="hidden mt-3"></div>
+
+                <p class="text-sm text-gray-600 mt-6 mb-4">One entry per line.</p>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-1">Excluded Operations</label>
+                        <p class="text-xs text-gray-500 mb-2">Resource names transacted directly in Intuiflow, not in the portal (e.g. Kitting). Matched by name, not position.</p>
+                        <textarea id="cfg-excluded-ops" rows="6"
+                                  class="w-full border border-gray-300 rounded-lg p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"
+                                  {% if not can_write %}disabled{% endif %}>{{ portal_config.excluded_operations | join('\n') }}</textarea>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-1">Late Reason Codes</label>
+                        <p class="text-xs text-gray-500 mb-2">Offered when a buffer receive is late. Your own list; it does not need to match Intuiflow.</p>
+                        <textarea id="cfg-reason-codes" rows="6"
+                                  class="w-full border border-gray-300 rounded-lg p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"
+                                  {% if not can_write %}disabled{% endif %}>{{ portal_config.reason_codes | join('\n') }}</textarea>
+                    </div>
+                </div>
+                <div class="mt-6">
+                    <div class="flex justify-between items-end mb-2">
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700">Operators</label>
+                            <p class="text-xs text-gray-500">
+                                Each operator appears in the portal's name dropdown only for the resources listed
+                                (comma-separated resource names, matched by name). Leave Resources blank to show the
+                                operator at every resource. Names operators add on the portal appear here, linked to
+                                the resource they transacted at.
+                            </p>
+                        </div>
+                        <button type="button" onclick="addOperatorRow()"
+                                class="text-blue-600 hover:underline text-sm font-semibold whitespace-nowrap ml-4
+                                       {% if not can_write %}opacity-50 cursor-not-allowed{% endif %}"
+                                {% if not can_write %}disabled{% endif %}>+ Add operator</button>
+                    </div>
+                    <div class="border border-gray-200 rounded-lg max-h-80 overflow-y-auto">
+                        <table class="w-full text-sm">
+                            <thead class="bg-gray-50 border-b sticky top-0">
+                                <tr>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/3">Name</th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Resources</th>
+                                    <th class="px-3 py-2 w-10"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="cfg-operators-body" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                        <p id="cfg-operators-empty" class="hidden p-4 text-center text-gray-400 text-sm">No operators yet.</p>
+                    </div>
+                </div>
+                <div class="bg-amber-50 border border-amber-300 text-amber-800 rounded-lg px-4 py-3 mt-4 text-sm">
+                    <span class="font-bold">Excluded operations are skipped in the batch flow:</span>
+                    the operations before and after an excluded op connect directly, and excluded ops never gate
+                    progress or appear as a transacting resource. Excluding a mid-routing operation removes it from
+                    the dependency chain entirely — make sure the operations around it are meant to connect directly.
+                    <span class="block mt-1">Completion can never be excluded.</span>
+                </div>
+                <div class="mt-4 flex justify-end">
+                    <button onclick="savePortalConfig()"
+                            class="bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded transition text-sm
+                                   {% if not can_write %}opacity-50 cursor-not-allowed{% endif %}"
+                            {% if not can_write %}disabled{% endif %}>
+                        Save Settings
+                    </button>
+                </div>
+                <div id="portal-settings-result" class="hidden mt-3"></div>
+                </div><!-- end portal-settings-body -->
             </div>
         </div>
 
@@ -111,23 +335,25 @@
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-700">
                                 <span class="font-mono">{{ c.assignment.order_number }}</span>
+                                {% if c.assignment.intuiflow_only %}<span class="ml-1 bg-gray-100 text-gray-600 text-xs font-semibold px-2 py-0.5 rounded-full"
+                                      title="Already being run in Intuiflow when the portal first saw it — scans redirect to Intuiflow until it closes">Intuiflow-only</span>{% endif %}
                                 <span class="text-gray-400 mx-1">·</span>
                                 <span class="text-gray-500 text-xs">{{ c.assignment.part_number }}</span>
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-700">
                                 {{ c.assignment.batch_number }}
-                                {% if c.assignment.is_last_batch %}
-                                <span class="ml-1 bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded-full">Last</span>
-                                {% endif %}
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-500 font-mono">{{ c.created_at[:10] }}</td>
                             <td class="px-4 py-3" onclick="event.stopPropagation()">
                                 {% if can_write %}
+                                <div class="flex gap-2 justify-end">
                                 <button
-                                    onclick="unassignCard('{{ c.card_id }}', '{{ c.assignment.order_number }}')"
-                                    class="bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-3 rounded transition text-xs">
-                                    Unassign
+                                    onclick="replaceCard('{{ c.card_id }}', '{{ c.assignment.order_number }}')"
+                                    title="Lost / damaged card: a new card takes over this batch and all its history"
+                                    class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-3 rounded transition text-xs">
+                                    Replace
                                 </button>
+                                </div>
                                 {% endif %}
                             </td>
                             <td class="px-4 py-3 text-right w-8">
@@ -172,7 +398,7 @@
                                                 <td class="pr-4 py-0.5 text-gray-400">{{ h.batch_number }}</td>
                                                 <td class="pr-4 py-0.5 text-gray-500">{{ h.assigned_by or '—' }}</td>
                                                 <td class="pr-4 py-0.5 text-gray-400 font-mono">{{ h.assigned_at[:10] if h.assigned_at else '—' }}</td>
-                                                <td class="py-0.5 text-gray-400 font-mono">{{ h.closed_at[:10] if h.closed_at else '—' }}</td>
+                                                <td class="py-0.5 text-gray-400 font-mono">{{ h.closed_at[:10] if h.closed_at else '—' }}{% if h.replaced_by %} <span class="font-sans text-amber-700">replaced by {{ h.replaced_by }}</span>{% endif %}</td>
                                             </tr>
                                             {% endfor %}
                                         </tbody>
@@ -283,7 +509,7 @@
                                                 <td class="pr-4 py-0.5 text-gray-400">{{ h.batch_number }}</td>
                                                 <td class="pr-4 py-0.5 text-gray-500">{{ h.assigned_by or '—' }}</td>
                                                 <td class="pr-4 py-0.5 text-gray-400 font-mono">{{ h.assigned_at[:10] if h.assigned_at else '—' }}</td>
-                                                <td class="py-0.5 text-gray-400 font-mono">{{ h.closed_at[:10] if h.closed_at else '—' }}</td>
+                                                <td class="py-0.5 text-gray-400 font-mono">{{ h.closed_at[:10] if h.closed_at else '—' }}{% if h.replaced_by %} <span class="font-sans text-amber-700">replaced by {{ h.replaced_by }}</span>{% endif %}</td>
                                             </tr>
                                             {% endfor %}
                                         </tbody>
@@ -318,8 +544,13 @@
 <script>
 window.ROUTING_CARDS_CONFIG = {
     can_write: {{ 'true' if can_write else 'false' }},
+    operators: {{ portal_config.operators | tojson }},
+    portal_enabled: {{ 'true' if portal_enabled else 'false' }},
+    portal_welcome: {{ 'true' if portal_config.welcome_popup else 'false' }},
+    portal_tz_error: {{ portal_tz_error | tojson }},
 };
 setTimeout(() => location.reload(), 10 * 60 * 1000);
 </script>
+<script src="{{ url_for('static', filename='js/rc_dialog.js') }}"></script>
 <script src="{{ url_for('static', filename='js/routing_cards.js') }}"></script>
 {% endblock %}
