@@ -1,0 +1,193 @@
+/* Dark mode for the whole app (toggled by static/js/theme.js; the choice is saved per browser).
+ * static/js/theme.js points Tailwind's gray scale and the pastel shades (50-300) of each colour at these
+ * variables, so every existing class (text, bg, border, divide, ring, hover:...) follows the theme. */
+:root {
+  --c-gray-50: 249 250 251;
+  --c-gray-100: 243 244 246;
+  --c-gray-200: 229 231 235;
+  --c-gray-300: 209 213 219;
+  --c-gray-400: 156 163 175;
+  --c-gray-500: 107 114 128;
+  --c-gray-600: 75 85 99;
+  --c-gray-700: 55 65 81;
+  --c-gray-800: 31 41 55;
+  --c-gray-900: 17 24 39;
+  --c-gray-950: 3 7 18;
+  --c-red-50: 254 242 242;
+  --c-red-100: 254 226 226;
+  --c-red-200: 254 202 202;
+  --c-red-300: 252 165 165;
+  --c-orange-50: 255 247 237;
+  --c-orange-100: 255 237 213;
+  --c-orange-200: 254 215 170;
+  --c-orange-300: 253 186 116;
+  --c-amber-50: 255 251 235;
+  --c-amber-100: 254 243 199;
+  --c-amber-200: 253 230 138;
+  --c-amber-300: 252 211 77;
+  --c-yellow-50: 254 252 232;
+  --c-yellow-100: 254 249 195;
+  --c-yellow-200: 254 240 138;
+  --c-yellow-300: 253 224 71;
+  --c-green-50: 240 253 244;
+  --c-green-100: 220 252 231;
+  --c-green-200: 187 247 208;
+  --c-green-300: 134 239 172;
+  --c-emerald-50: 236 253 245;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 167 243 208;
+  --c-emerald-300: 110 231 183;
+  --c-sky-50: 240 249 255;
+  --c-sky-100: 224 242 254;
+  --c-sky-200: 186 230 253;
+  --c-sky-300: 125 211 252;
+  --c-blue-50: 239 246 255;
+  --c-blue-100: 219 234 254;
+  --c-blue-200: 191 219 254;
+  --c-blue-300: 147 197 253;
+  --c-indigo-50: 238 242 255;
+  --c-indigo-100: 224 231 255;
+  --c-indigo-200: 199 210 254;
+  --c-indigo-300: 165 180 252;
+  --c-purple-50: 250 245 255;
+  --c-purple-100: 243 232 255;
+  --c-purple-200: 233 213 255;
+  --c-purple-300: 216 180 254;
+}
+
+html.dark {
+  color-scheme: dark;
+  color: rgb(229 231 235);
+  --c-gray-50: 23 31 45;
+  --c-gray-100: 17 24 39;
+  --c-gray-200: 55 65 81;
+  --c-gray-300: 75 85 99;
+  --c-gray-400: 138 147 163;
+  --c-gray-500: 156 163 175;
+  --c-gray-600: 189 195 204;
+  --c-gray-700: 209 213 219;
+  --c-gray-800: 229 231 235;
+  --c-gray-900: 243 244 246;
+  --c-gray-950: 249 250 251;
+  --c-red-50: 69 10 10;
+  --c-red-100: 127 29 29;
+  --c-red-200: 153 27 27;
+  --c-red-300: 185 28 28;
+  --c-orange-50: 67 20 7;
+  --c-orange-100: 124 45 18;
+  --c-orange-200: 154 52 18;
+  --c-orange-300: 194 65 12;
+  --c-amber-50: 69 26 3;
+  --c-amber-100: 120 53 15;
+  --c-amber-200: 146 64 14;
+  --c-amber-300: 180 83 9;
+  --c-yellow-50: 66 32 6;
+  --c-yellow-100: 113 63 18;
+  --c-yellow-200: 133 77 14;
+  --c-yellow-300: 161 98 7;
+  --c-green-50: 5 46 22;
+  --c-green-100: 20 83 45;
+  --c-green-200: 22 101 52;
+  --c-green-300: 21 128 61;
+  --c-emerald-50: 2 44 34;
+  --c-emerald-100: 6 78 59;
+  --c-emerald-200: 6 95 70;
+  --c-emerald-300: 4 120 87;
+  --c-sky-50: 8 47 73;
+  --c-sky-100: 12 74 110;
+  --c-sky-200: 7 89 133;
+  --c-sky-300: 3 105 161;
+  --c-blue-50: 23 37 84;
+  --c-blue-100: 30 58 138;
+  --c-blue-200: 30 64 175;
+  --c-blue-300: 29 78 216;
+  --c-indigo-50: 30 27 75;
+  --c-indigo-100: 49 46 129;
+  --c-indigo-200: 55 48 163;
+  --c-indigo-300: 67 56 202;
+  --c-purple-50: 59 7 100;
+  --c-purple-100: 88 28 135;
+  --c-purple-200: 107 33 168;
+  --c-purple-300: 126 34 206;
+}
+
+/* Surfaces */
+html.dark .bg-white { background-color: rgb(31 41 55 / var(--tw-bg-opacity, 1)); }
+html.dark .transform.rounded-full.bg-white { background-color: rgb(255 255 255); }  /* toggle-switch knobs stay white */
+html.dark .bg-white\/80 { background-color: rgb(17 24 39 / 0.85); }
+html.dark .border-white { border-color: rgb(31 41 55); }
+/* Hover backgrounds must still win over the .bg-white surface above */
+html.dark .hover\:bg-gray-50:hover { background-color: rgb(var(--c-gray-50)); }
+html.dark .hover\:bg-gray-100:hover { background-color: rgb(var(--c-gray-100)); }
+html.dark .hover\:bg-gray-200:hover { background-color: rgb(var(--c-gray-200)); }
+html.dark .hover\:bg-gray-300:hover { background-color: rgb(var(--c-gray-300)); }
+html.dark .hover\:bg-red-50:hover { background-color: rgb(var(--c-red-50)); }
+html.dark .hover\:bg-orange-50:hover { background-color: rgb(var(--c-orange-50)); }
+html.dark .hover\:bg-amber-50:hover { background-color: rgb(var(--c-amber-50)); }
+html.dark .hover\:bg-yellow-50:hover { background-color: rgb(var(--c-yellow-50)); }
+html.dark .hover\:bg-green-50:hover { background-color: rgb(var(--c-green-50)); }
+html.dark .hover\:bg-emerald-50:hover { background-color: rgb(var(--c-emerald-50)); }
+html.dark .hover\:bg-sky-50:hover { background-color: rgb(var(--c-sky-50)); }
+html.dark .hover\:bg-blue-50:hover { background-color: rgb(var(--c-blue-50)); }
+html.dark .hover\:bg-indigo-50:hover { background-color: rgb(var(--c-indigo-50)); }
+html.dark .hover\:bg-purple-50:hover { background-color: rgb(var(--c-purple-50)); }
+
+/* Form fields with no background class of their own (the browser default would be a neutral gray) */
+html.dark :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), select, textarea):not([class*="bg-"]) {
+  background-color: rgb(17 24 39);
+}
+
+/* Mid/dark grays used as backgrounds under white text or as overlays keep a dark look */
+html.dark .bg-gray-500:not(:hover) { background-color: rgb(75 85 99); }
+html.dark .bg-gray-600, html.dark .bg-gray-900 { background-color: rgb(0 0 0 / var(--tw-bg-opacity, 1)); }
+html.dark .bg-gray-900.text-gray-100 { background-color: rgb(3 7 18); color: rgb(229 231 235); }
+html.dark .bg-yellow-400.text-gray-900, html.dark .bg-amber-400.text-gray-900 { color: rgb(17 24 39); }
+html.dark .focus\:ring-offset-2:focus { --tw-ring-offset-color: rgb(31 41 55); }
+
+/* Coloured text: dark shades become light ones */
+html.dark .text-red-600, html.dark .hover\:text-red-600:hover { color: #f87171; }
+html.dark .text-red-700, html.dark .hover\:text-red-700:hover { color: #fca5a5; }
+html.dark .text-red-800, html.dark .hover\:text-red-800:hover { color: #fecaca; }
+html.dark .text-red-900, html.dark .hover\:text-red-900:hover { color: #fee2e2; }
+html.dark .text-orange-600, html.dark .hover\:text-orange-600:hover { color: #fb923c; }
+html.dark .text-orange-700, html.dark .hover\:text-orange-700:hover { color: #fdba74; }
+html.dark .text-orange-800, html.dark .hover\:text-orange-800:hover { color: #fed7aa; }
+html.dark .text-orange-900, html.dark .hover\:text-orange-900:hover { color: #ffedd5; }
+html.dark .text-amber-600, html.dark .hover\:text-amber-600:hover { color: #fbbf24; }
+html.dark .text-amber-700, html.dark .hover\:text-amber-700:hover { color: #fcd34d; }
+html.dark .text-amber-800, html.dark .hover\:text-amber-800:hover { color: #fde68a; }
+html.dark .text-amber-900, html.dark .hover\:text-amber-900:hover { color: #fef3c7; }
+html.dark .text-yellow-600, html.dark .hover\:text-yellow-600:hover { color: #facc15; }
+html.dark .text-yellow-700, html.dark .hover\:text-yellow-700:hover { color: #fde047; }
+html.dark .text-yellow-800, html.dark .hover\:text-yellow-800:hover { color: #fef08a; }
+html.dark .text-yellow-900, html.dark .hover\:text-yellow-900:hover { color: #fef9c3; }
+html.dark .text-green-600, html.dark .hover\:text-green-600:hover { color: #4ade80; }
+html.dark .text-green-700, html.dark .hover\:text-green-700:hover { color: #86efac; }
+html.dark .text-green-800, html.dark .hover\:text-green-800:hover { color: #bbf7d0; }
+html.dark .text-green-900, html.dark .hover\:text-green-900:hover { color: #dcfce7; }
+html.dark .text-emerald-600, html.dark .hover\:text-emerald-600:hover { color: #34d399; }
+html.dark .text-emerald-700, html.dark .hover\:text-emerald-700:hover { color: #6ee7b7; }
+html.dark .text-emerald-800, html.dark .hover\:text-emerald-800:hover { color: #a7f3d0; }
+html.dark .text-emerald-900, html.dark .hover\:text-emerald-900:hover { color: #d1fae5; }
+html.dark .text-sky-600, html.dark .hover\:text-sky-600:hover { color: #38bdf8; }
+html.dark .text-sky-700, html.dark .hover\:text-sky-700:hover { color: #7dd3fc; }
+html.dark .text-sky-800, html.dark .hover\:text-sky-800:hover { color: #bae6fd; }
+html.dark .text-sky-900, html.dark .hover\:text-sky-900:hover { color: #e0f2fe; }
+html.dark .text-blue-600, html.dark .hover\:text-blue-600:hover { color: #60a5fa; }
+html.dark .text-blue-700, html.dark .hover\:text-blue-700:hover { color: #93c5fd; }
+html.dark .text-blue-800, html.dark .hover\:text-blue-800:hover { color: #bfdbfe; }
+html.dark .text-blue-900, html.dark .hover\:text-blue-900:hover { color: #dbeafe; }
+html.dark .text-indigo-600, html.dark .hover\:text-indigo-600:hover { color: #818cf8; }
+html.dark .text-indigo-700, html.dark .hover\:text-indigo-700:hover { color: #a5b4fc; }
+html.dark .text-indigo-800, html.dark .hover\:text-indigo-800:hover { color: #c7d2fe; }
+html.dark .text-indigo-900, html.dark .hover\:text-indigo-900:hover { color: #e0e7ff; }
+html.dark .text-purple-600, html.dark .hover\:text-purple-600:hover { color: #c084fc; }
+html.dark .text-purple-700, html.dark .hover\:text-purple-700:hover { color: #d8b4fe; }
+html.dark .text-purple-800, html.dark .hover\:text-purple-800:hover { color: #e9d5ff; }
+html.dark .text-purple-900, html.dark .hover\:text-purple-900:hover { color: #f3e8ff; }
+
+/* hover:text-red-500 on links whose base colour is remapped above */
+html.dark .hover\:text-red-500:hover { color: #ef4444; }
+
+/* Theme toggle icons */
+html.dark .theme-icon-moon, html:not(.dark) .theme-icon-sun { display: none; }
