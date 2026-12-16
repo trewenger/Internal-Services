@@ -29,7 +29,9 @@ async function _fetchState(isPoll) {
     try {
         // The first successful load always persists (refreshes the cached WO fields used by submit)
         const resp = await fetch(PC.state_url + (isPoll && S ? '?poll=1' : ''), { cache: 'no-store' });
-        return await resp.json();
+        const data = await resp.json();
+        if (data && 'next_refresh_in' in data) nextRefreshIn = data.next_refresh_in;
+        return data;
     } catch (e) {
         return { status: 'unavailable' };
     }
@@ -102,9 +104,29 @@ function closeWelcome() {
     document.getElementById('welcome-modal').classList.add('hidden');
 }
 
+/**
+ * Polls follow the server's shared refresh: every state response says how long until the next one
+ * (`next_refresh_in`), and the page asks again 1–3 s after it, so every kiosk updates together (the small
+ * random spread keeps 50 kiosks from arriving in the same instant). Without that hint (no refresh job
+ * running) it falls back to a plain poll every poll_seconds.
+ */
+let nextRefreshIn = null;
+
+function _scheduleNextPoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = null;
+    if (terminal) return;
+    const base = PC.poll_seconds || 30;
+    let wait = base;
+    if (typeof nextRefreshIn === 'number') wait = Math.min(base + 5, Math.max(2, nextRefreshIn + 1 + Math.random() * 2));
+    pollTimer = setTimeout(async () => {
+        if (!terminal && !busy) await loadState(true);
+        _scheduleNextPoll();
+    }, wait * 1000);
+}
+
 function startPolling() {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(() => { if (!terminal && !busy) loadState(true); }, (PC.poll_seconds || 30) * 1000);
+    _scheduleNextPoll();
     window.addEventListener('focus', () => { if (!terminal && !busy && S) loadState(true); });
 }
 
@@ -147,7 +169,13 @@ function renderAll() {
     if (selectedSeq === null || !_op(selectedSeq) || _op(selectedSeq).excluded) {
         selectedSeq = S.current_op_seq;
     }
-    document.getElementById('resource-select').value = selectedSeq === null ? '' : String(selectedSeq);
+    // Whole batch scrapped: the card stays on the resource that scrapped it (Undo Completion is there if it
+    // was a mistake). No other resource can be picked — the server refuses them too. Undo unlocks it.
+    const scrappedDead = S.current_reason === 'dead';
+    if (scrappedDead) selectedSeq = S.current_op_seq;
+    const sel = document.getElementById('resource-select');
+    sel.disabled = scrappedDead;
+    sel.value = selectedSeq === null ? '' : String(selectedSeq);
     _renderSelectNote();
     renderOp();
 }
@@ -404,7 +432,7 @@ function _renderSelectNote() {
         msg = 'Batch tracking is incomplete for the next resource (entries were made outside this portal), so it was not auto-selected. Pick the resource you are at. Totals are still accurate.';
         cls = 'bg-amber-50 border border-amber-200 text-amber-800';
     } else if (S.current_reason === 'dead' && selectedSeq === S.current_op_seq) {
-        msg = 'This batch was entirely scrapped at this resource — nothing moved forward. Return the card.';
+        msg = 'This batch was entirely scrapped at this resource — nothing moved forward, so no other resource can be selected. Return the card.';
         cls = 'bg-red-50 border border-red-200 text-red-800';
     } else if (S.current_reason === 'done' && selectedSeq === S.current_op_seq) {
         msg = 'This batch has completed every operation.';

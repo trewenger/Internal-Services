@@ -11,6 +11,7 @@ Routing portal — Intuiflow-facing service layer (no Flask).
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode, urlparse
 
 import requests
@@ -69,6 +70,124 @@ def get_transactions(wo_id) -> list:
     return [t for t in data if not t.get('Voided')] if isinstance(data, list) else []
 
 
+# ---------------------------------------------------------------------------
+# Shared snapshot — one background refresh for every watched order
+# ---------------------------------------------------------------------------
+# Kiosks poll /state every ROUTING_PORTAL_POLL_SECONDS. Instead of each poll calling Intuiflow, one job
+# (refresh_snapshot, every POLL_SECONDS) downloads everything at once: ONE released-orders call, ONE open
+# rope-items call, the parts list (cached PARTS_TTL), then every watched order's transactions in parallel.
+# It refreshes the detail cache and the transactions snapshot together, so every kiosk's next poll sees the
+# same data. Polls read the snapshot (no Intuiflow wait); page opens, the refresh after a submit, and every
+# action still fetch live (read-before-write) and push what they fetched into the snapshot.
+
+WATCH_SECONDS     = 120     # an order is refreshed while some portal page asked for it this recently
+PARTS_TTL         = 900     # part descriptions barely change; the list is ~1 MB
+TX_WORKERS        = 8       # parallel transaction lookups per refresh
+
+_snapshot_lock = threading.Lock()
+_tx_snapshot: dict[str, tuple[float, list]] = {}       # order_number → (monotonic, transactions)
+_watched: dict[str, float] = {}                        # order_number → last /state request (monotonic)
+_refresh = {'at': None, 'orders': 0, 'seconds': None}  # last completed refresh
+_parts_cache: list = [0.0, None]                       # [monotonic, parts list]
+
+
+def _poll_seconds() -> float:
+    return float(Config.ROUTING_PORTAL_POLL_SECONDS or 30)
+
+
+def snapshot_max_age() -> float:
+    """A poll uses the snapshot only while it is this fresh; older (refresh job stalled or Intuiflow down
+    for a while) → the poll fetches live, which surfaces an outage the normal way."""
+    return 2.5 * _poll_seconds()
+
+
+def watch(order_number: str) -> None:
+    with _snapshot_lock:
+        _watched[order_number] = time.monotonic()
+
+
+def _store_transactions(order_number: str, transactions: list, fetched_at: float) -> None:
+    """`fetched_at` = monotonic time the fetch STARTED. Older data never replaces newer: a shared refresh
+    that began before an operator's submit must not overwrite the post-submit fetch that finished first."""
+    with _snapshot_lock:
+        hit = _tx_snapshot.get(order_number)
+        if hit is None or fetched_at >= hit[0]:
+            _tx_snapshot[order_number] = (fetched_at, transactions)
+
+
+def _snapshot_transactions(order_number: str, max_age: float):
+    with _snapshot_lock:
+        hit = _tx_snapshot.get(order_number)
+    if hit and time.monotonic() - hit[0] <= max_age:
+        return hit[1]
+    return None
+
+
+def next_refresh_in():
+    """Seconds until the next shared refresh is due, or None if none has run (no job — e.g. dev without
+    the scheduler). Pages time their next poll just after it, so every kiosk updates together."""
+    with _snapshot_lock:
+        at = _refresh['at']
+    if at is None:
+        return None
+    return max(0.0, _poll_seconds() - (time.monotonic() - at))
+
+
+def _cached_parts():
+    with _snapshot_lock:
+        at, parts = _parts_cache
+    if parts is not None and time.monotonic() - at < PARTS_TTL:
+        return parts
+    return None
+
+
+def refresh_snapshot(card_data) -> dict:
+    """The shared refresh (scheduler job). Watched orders that still have active, portal-run cards are
+    fetched together. Returns {'orders': n, 'seconds': s}. Raises IntuiflowUnavailable when the bulk
+    lookup fails (the previous snapshot is kept and ages out)."""
+    started = time.monotonic()
+    with _snapshot_lock:
+        for o in [o for o, t in _watched.items() if started - t > WATCH_SECONDS]:
+            _watched.pop(o, None)
+            _tx_snapshot.pop(o, None)
+        watched = set(_watched)
+    active = {a['order_number'] for a in card_data.get_all()['assignments']
+              if a['status'] == 'active' and not a.get('intuiflow_only')}
+    orders = sorted(watched & active)
+    if orders:
+        parts = _cached_parts()
+        try:
+            if parts is None:
+                parts = api.get_part().get('data') or []
+                with _snapshot_lock:
+                    _parts_cache[:] = [time.monotonic(), parts]
+            resp = api.get_wo_details_by_nums(orders, parts=parts)
+        except (api.ApiCallFailure, requests.RequestException, ValueError) as e:
+            raise IntuiflowUnavailable(str(e)) from e
+        details = resp.get('data') or {}
+        now = time.monotonic()
+        with _detail_lock:
+            for o in orders:
+                _detail_cache[o] = (now, details.get(o) or {})
+
+        def fetch(o):
+            wo_id = (details.get(o) or {}).get('Id')
+            if not wo_id:
+                return
+            try:
+                t0 = time.monotonic()
+                _store_transactions(o, get_transactions(wo_id), t0)
+            except IntuiflowUnavailable as e:      # this order's polls fall back to a live fetch
+                logger.warning('routing portal refresh: transactions for %s failed: %s', o, e)
+
+        with ThreadPoolExecutor(max_workers=min(TX_WORKERS, len(orders))) as pool:
+            list(pool.map(fetch, orders))
+    seconds = round(time.monotonic() - started, 2)
+    with _snapshot_lock:
+        _refresh.update(at=time.monotonic(), orders=len(orders), seconds=seconds)
+    return {'orders': len(orders), 'seconds': seconds}
+
+
 def intuiflow_link(assignment: dict) -> str:
     if not Config.INTUIFLOW_WORKORDER_BASE_URL:
         return ''
@@ -123,9 +242,11 @@ def _merge_wo_fields(assignment: dict, fresh: dict) -> dict:
 
 
 def _context(card_data, portal_config, assignment: dict, *, persist: bool = False,
-             detail_max_age: float | None = None) -> dict:
+             detail_max_age: float | None = None, from_snapshot: bool = False) -> dict:
     """
-    Fetch → reconstruct for one assignment. Always reads transactions fresh (they drive read-before-write).
+    Fetch → reconstruct for one assignment. Reads transactions live (they drive read-before-write) unless
+    from_snapshot=True (periodic polls only), which uses the shared snapshot while it is fresh and falls back
+    to a live fetch otherwise. Every live fetch refreshes the snapshot for the order.
     Returns {'status': 'closed'|'missing_batch_data'|'open', ...}. Raises IntuiflowUnavailable.
     """
     cfg          = portal_config.get_all()
@@ -148,7 +269,11 @@ def _context(card_data, portal_config, assignment: dict, *, persist: bool = Fals
     if card_data.order_intuiflow_only(order_number):
         ctx['status'] = 'intuiflow_only'
         return ctx
-    transactions   = get_transactions(wo['wo_id'])
+    transactions   = _snapshot_transactions(order_number, snapshot_max_age()) if from_snapshot else None
+    if transactions is None:
+        t0 = time.monotonic()
+        transactions = get_transactions(wo['wo_id'])
+        _store_transactions(order_number, transactions, t0)
     # An order already being run in Intuiflow before the portal saw it finishes in Intuiflow.
     if portal.intuiflow_only(transactions=transactions, routing=routing,
                              excluded_names=cfg['excluded_operations'], order_card_ids=order_card_ids,
@@ -184,24 +309,27 @@ def _close_summary(card_data, ctx: dict, order_number: str) -> dict:
 
 def build_state(card_data, portal_config, card_id: str, *, persist: bool = True) -> dict:
     """
-    persist=True on portal open (refresh the volatile cache fields on disk);
-    persist=False on periodic polls (derived layer only, nothing written).
-    Raises IntuiflowUnavailable.
+    persist=True on portal open / after a submit (live transactions; refresh the volatile cache fields on disk);
+    persist=False on periodic polls (shared snapshot, derived layer only, nothing written).
+    Every response carries `next_refresh_in` (seconds until the shared refresh, or None) so the page can time
+    its next poll just after it. Raises IntuiflowUnavailable.
     """
     assignment = card_data.get_active_assignment(card_id)
     if assignment is None:
         return {'status': 'unassigned', 'card_id': card_id}
 
     order_number = assignment['order_number']
+    watch(order_number)
     base = {
-        'card_id':        card_id,
-        'assignment_id':  assignment['id'],
-        'order_number':   order_number,
-        'batch_number':   assignment['batch_number'],
-        'intuiflow_link': portal_link(assignment),
+        'card_id':         card_id,
+        'assignment_id':   assignment['id'],
+        'order_number':    order_number,
+        'batch_number':    assignment['batch_number'],
+        'intuiflow_link':  portal_link(assignment),
+        'next_refresh_in': next_refresh_in(),
     }
 
-    ctx = _context(card_data, portal_config, assignment, persist=persist)
+    ctx = _context(card_data, portal_config, assignment, persist=persist, from_snapshot=not persist)
     if ctx['status'] == 'closed':
         return {**base, 'status': 'closed'}
     if ctx['status'] == 'intuiflow_only':
@@ -332,6 +460,13 @@ def _open_ctx(card_data, portal_config, assignment: dict, op_seq: int) -> tuple[
         raise ActionError("That resource is not on this order's routing.", 400)
     if op['excluded']:
         raise ActionError(f"{op['name']} is transacted outside the portal.", 400)
+    recon = ctx['recon']
+    if recon['current_reason'] == 'dead' and op_seq != recon['current_op_seq']:
+        # The whole batch was scrapped (completed 0): nothing exists to transact anywhere else. Only that
+        # resource stays open — for Undo Completion (void path, not this one) if the scrap was a mistake.
+        dead_at = recon['ops'][recon['current_op_seq']]['name']
+        raise ActionError(f'This batch was entirely scrapped at {dead_at}. Nothing can be recorded at another '
+                          f'resource. If the scrap was a mistake, use Undo Completion at {dead_at}.')
     return ctx, op
 
 

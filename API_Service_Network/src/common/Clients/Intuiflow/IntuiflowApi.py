@@ -346,8 +346,8 @@ def get_open_wo(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
         raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
     return {"status":response.status_code, "reason":response.reason, "data":response.json()}
 
-def get_wo_detail_by_num(wo_num:str="", is_test_environment:bool=INTUIFLOW_USE_TEST):
-    """ Returns open and released Intuiflow WO details from the supplied WO number """
+def get_released_orders(is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """ Every open, released scheduling order (raw rows). One call for all orders. """
     base_url = INTUIFLOW_TEST_ADDRESS if is_test_environment else INTUIFLOW_PROD_ADDRESS
     token = INTUIFLOW_TEST_TOKEN if is_test_environment else INTUIFLOW_PROD_TOKEN
     url = f"{base_url}/api/v2/scheduling/orders?released=true&includeClosed=false&withRoot=false"
@@ -361,54 +361,89 @@ def get_wo_detail_by_num(wo_num:str="", is_test_environment:bool=INTUIFLOW_USE_T
     response = requests.request("GET", url, headers=headers, data=payload)
     if not response.status_code or int(response.status_code) > 204 or int(response.status_code) < 200:
         raise ApiCallFailure(f"The API call failed with status: {response.status_code}")
+    return {"status":response.status_code, "reason":response.reason, "data":response.json() or []}
 
-    response_json = response.json()
+
+def build_wo_detail(order_row:dict, parts:list, rope_items:list) -> dict:
+    """ The WO detail dict returned by get_wo_detail_by_num, built from an order row, the parts list and
+        that order's rope items. Shared by the single-order and bulk lookups so both return the same shape. """
+    x = order_row
+    detail = {
+        "Id": x.get("Id"),
+        "Revision": x.get("Revision"),
+        "IsInProgress": x.get("IsInProgress"),
+        "Location": x.get("Location"),
+        "OrderDate": x.get("OrderDate"),
+        "OrderNumber": x.get("OrderNumber"),
+        "OrderQuantity": x.get("OrderQuantity"),
+        "PartNumber": x.get("PartNumber"),
+        "PromiseDate": x.get("PromiseDate"),
+        "RoutingName": x.get("RoutingName"),
+        "BatchSize": x.get("UserDefined1"),
+        "NumberOfBatches": x.get("UserDefined2"),
+        "RawMaterialType": x.get("UserDefined3")
+    }
+
+    # Attach the part info by part number:
+    for part in parts or []:
+        if part.get("PartNumber") == detail.get("PartNumber"):
+            detail["PartDescription"] = part.get("Description")
+            break           # break early, there should only be 1 match
+
+    # attach the routing info:
+    routing_simplified = []
+    buffered_ops = []
+    for i in rope_items or []:
+        # buffered resources (incl. the completion resource) and their buffer receive dates,
+        # used to decide whether a receive needs a late reason code.
+        op = i.get("OperationSequenceNumber")
+        buffer_rec_date = i.get("ScheduledReceiptAtBuffer")
+        routing_simplified.append((op, i.get("ResourceName")))
+        if buffer_rec_date is not None:
+            buffered_ops.append({"OperationSequenceNumber": op, "ScheduledReceiptAtBuffer": buffer_rec_date})
+
+    detail["Routing"] = sorted(routing_simplified, key=lambda z: z[0])
+    detail["BufferedOps"] = buffered_ops
+    return detail
+
+
+def get_wo_detail_by_num(wo_num:str="", is_test_environment:bool=INTUIFLOW_USE_TEST):
+    """ Returns open and released Intuiflow WO details from the supplied WO number ({} if not open/released). """
+    resp = get_released_orders(is_test_environment)
     matched_wo_detail = {}
-    if response_json:
-        for x in response_json:
-            if x.get("OrderNumber") == wo_num:
-                matched_wo_detail = {
-                    "Id": x.get("Id"), 
-                    "Revision": x.get("Revision"),
-                    "IsInProgress": x.get("IsInProgress"),
-                    "Location": x.get("Location"),
-                    "OrderDate": x.get("OrderDate"),
-                    "OrderNumber": x.get("OrderNumber"),
-                    "OrderQuantity": x.get("OrderQuantity"),
-                    "PartNumber": x.get("PartNumber"),
-                    "PromiseDate": x.get("PromiseDate"),
-                    "RoutingName": x.get("RoutingName"),
-                    "BatchSize": x.get("UserDefined1"),
-                    "NumberOfBatches": x.get("UserDefined2"),
-                    "RawMaterialType": x.get("UserDefined3")
-                }
+    for x in resp["data"]:
+        if x.get("OrderNumber") == wo_num:
+            all_parts = get_part(is_test_environment).get("data")
+            routing_info = get_rope_items_by_order_id(x.get("Id"), is_test_environment).get("data")
+            matched_wo_detail = build_wo_detail(x, all_parts, routing_info)
+            break
 
-                # Attach the part info by part number:
-                all_parts = get_part(is_test_environment).get("data")
-                for part in all_parts:
-                    if part.get("PartNumber") == matched_wo_detail.get("PartNumber"):
-                        matched_wo_detail["PartDescription"] = part.get("Description")
-                        break           # break early, there should only be 1 match
+    return {"status":resp["status"], "reason":resp["reason"], "data":matched_wo_detail}
 
-                # attach the routing info:
-                routing_info = get_rope_items_by_order_id(x.get("Id"), is_test_environment).get("data")
-                routing_simplified = []
-                buffered_ops = []
-                for i in routing_info:
-                    # buffered resources (incl. the completion resource) and their buffer receive dates,
-                    # used to decide whether a receive needs a late reason code.
-                    op = i.get("OperationSequenceNumber")
-                    buffer_rec_date = i.get("ScheduledReceiptAtBuffer")
-                    routing_simplified.append((op, i.get("ResourceName")))
-                    if buffer_rec_date is not None:
-                        buffered_ops.append({"OperationSequenceNumber": op, "ScheduledReceiptAtBuffer": buffer_rec_date})
 
-                routing_simplified = sorted(routing_simplified, key=lambda z: z[0])
-                matched_wo_detail["Routing"] = routing_simplified
-                matched_wo_detail["BufferedOps"] = buffered_ops
-                break
-    
-    return {"status":response.status_code, "reason":response.reason, "data":matched_wo_detail}
+def get_wo_details_by_nums(wo_nums, parts:list=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:
+    """ Bulk version of get_wo_detail_by_num: details for many WO numbers from ONE released-orders call,
+        ONE open-rope-items call (all locations) and one parts call (skipped when `parts` is passed in).
+        data = {wo_num: detail, or {} when the order is not open/released}. Same detail shape as
+        get_wo_detail_by_num (verified: bulk rope items match the per-order call for every open order).
+        An order with no rows in the bulk rope items falls back to the per-order call. """
+    wanted = set(wo_nums or [])
+    resp = get_released_orders(is_test_environment)
+    rows = {x.get("OrderNumber"): x for x in resp["data"] if x.get("OrderNumber") in wanted}
+    details = {n: {} for n in wanted}
+    if rows:
+        if parts is None:
+            parts = get_part(is_test_environment).get("data")
+        rope = get_open_rope_items(None, is_test_environment).get("data") or []
+        by_order = {}
+        for r in rope:
+            by_order.setdefault(r.get("SchedulingOrderId"), []).append(r)
+        for num, x in rows.items():
+            items = by_order.get(x.get("Id"))
+            if not items:
+                items = get_rope_items_by_order_id(x.get("Id"), is_test_environment).get("data")
+            details[num] = build_wo_detail(x, parts, items)
+    return {"status":resp["status"], "reason":resp["reason"], "data":details}
 
 
 def get_wo_transactions(wo_id:int=None, is_test_environment:bool=INTUIFLOW_USE_TEST) -> object:

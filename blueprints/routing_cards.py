@@ -124,6 +124,22 @@ def _job(name: str, fn):
     return run
 
 
+def _refresh_portal_snapshot():
+    """Every ROUTING_PORTAL_POLL_SECONDS: one shared Intuiflow download for every order a portal page is
+    watching (see portal_service.refresh_snapshot). Kiosk polls then read it instead of calling Intuiflow."""
+    if not _portal_live():
+        return
+    try:
+        portal_service.refresh_snapshot(card_data)
+    except IntuiflowUnavailable as e:
+        # Polls fall back to live fetches once the snapshot ages out; those log the outage (throttled).
+        logger.warning('routing portal shared refresh: Intuiflow unavailable: %s', e)
+    except Exception:
+        if activity_log.should_log_outage('job:portal-refresh', minutes=60):
+            raise           # → _job logs it as an application error, at most hourly
+        logger.exception('routing portal shared refresh failed (already logged this hour)')
+
+
 def _backup_card_file():
     """Nightly: overwrite the single routing_cards.backup.json. Only a skipped backup is logged."""
     result = card_data.backup()
@@ -183,6 +199,9 @@ _scheduler.add_job(_job('log retention', activity_log.prune), 'cron', hour=0, mi
                    id='job_routing_cards_log_prune')
 _scheduler.add_job(_job('card file backup', _backup_card_file), 'cron', hour=0, minute=15,
                    id='job_routing_cards_backup')
+_scheduler.add_job(_job('portal shared refresh', _refresh_portal_snapshot), 'interval',
+                   seconds=Config.ROUTING_PORTAL_POLL_SECONDS, max_instances=1, coalesce=True,
+                   id='job_routing_cards_portal_refresh')
 
 if os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or os.environ.get('PRODUCTION') == '1':
     _scheduler.start()
